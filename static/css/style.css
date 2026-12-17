@@ -1359,6 +1359,7 @@ img {
     max-height: 320px;
     aspect-ratio: 4 / 3;
     object-fit: cover;
+    object-position: center 72%;
     border-radius: var(--radius-lg);
 }
 
