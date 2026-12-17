@@ -33,10 +33,12 @@ def resolve_database_path():
 class Config:
     """Shared default settings inherited by all environments."""
 
+    DATABASE_URL = os.environ.get("DATABASE_URL")
+    VERCEL = bool(os.environ.get("VERCEL"))
     # SQLite database file: writable path for the current host
     DATABASE_PATH = resolve_database_path()
     # True when the database lives on a temporary disk (serverless hosting)
-    DATABASE_IS_TEMPORARY = bool(os.environ.get("VERCEL"))
+    DATABASE_IS_TEMPORARY = bool(VERCEL and not DATABASE_URL)
     MAX_CONTENT_LENGTH = 6 * 1024 * 1024
     UPLOADS_ENABLED = not bool(os.environ.get("VERCEL"))
     UPLOAD_ROOT = os.environ.get(

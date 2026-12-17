@@ -3,7 +3,6 @@
 import logging
 import re
 import secrets
-import sqlite3
 from functools import wraps
 from datetime import date
 from urllib.parse import urlsplit
@@ -31,7 +30,7 @@ from database.business import (
     valid_time,
 )
 from database.content import BREEDS, CARE_ARTICLES
-from database.db import get_db
+from database.db import INTEGRITY_ERRORS, get_db, last_insert_id
 from services.images import save_uploaded_image
 from services.email import (
     send_welcome_email,
@@ -543,13 +542,14 @@ def register():
                     "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
                     (full_name, email, phone, generate_password_hash(password)),
                 )
+                user_id = last_insert_id(db, cursor)
                 db.commit()
-            except sqlite3.IntegrityError:
+            except INTEGRITY_ERRORS:
                 db.rollback()
                 flash("An account with this email already exists.", "error")
                 return render_template("auth.html", mode="register")
             session.clear()
-            session["user_id"] = cursor.lastrowid
+            session["user_id"] = user_id
             session["csrf_token"] = csrf_token()
             flash("Welcome to PET HUB. Your account is ready.", "success")
             # Send welcome email (non-blocking)
@@ -633,7 +633,7 @@ def profile():
                 db.execute("UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?", (full_name, email, phone, session["user_id"]))
                 db.commit()
                 flash("Profile updated.", "success")
-            except sqlite3.IntegrityError:
+            except INTEGRITY_ERRORS:
                 db.rollback()
                 flash("That email address is already in use.", "error")
     user = db.execute("SELECT * FROM users WHERE id = ?", (session["user_id"],)).fetchone()
@@ -816,7 +816,7 @@ def clinic_appointments():
                             )
                     except Exception:
                         pass
-                except sqlite3.IntegrityError:
+                except INTEGRITY_ERRORS:
                     db.rollback()
                     flash("That doctor’s time slot was just booked. Select another.", "error")
     pets_list = db.execute("SELECT * FROM pets WHERE user_id = ?", (session["user_id"],)).fetchall()
@@ -1221,11 +1221,12 @@ def checkout():
             payment_method,
         ),
     )
+    order_id = last_insert_id(db, cursor)
     for item in items:
         db.execute(
             "INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)",
             (
-                cursor.lastrowid, item["id"], item["name"], item["quantity"],
+                order_id, item["id"], item["name"], item["quantity"],
                 item["price"],
             ),
         )
@@ -1251,7 +1252,7 @@ def checkout():
             send_order_confirmation(
                 user["email"],
                 user["full_name"],
-                cursor.lastrowid,
+                order_id,
                 total,
                 order_items,
                 address,

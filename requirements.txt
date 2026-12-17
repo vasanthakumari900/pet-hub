@@ -3,3 +3,6 @@ Flask>=3.1.0
 
 # Password hashing and security utilities are provided by Werkzeug.
 Werkzeug>=3.1.0
+
+# PostgreSQL driver for persistent Neon storage on serverless deployments.
+psycopg[binary]>=3.2,<4

@@ -102,12 +102,17 @@ def boarding_capacity_available(
 
 
 def login_is_throttled(db, login_type, email, remote_addr):
+    cutoff = (
+        "attempted_at::timestamptz >= CURRENT_TIMESTAMP - INTERVAL '15 minutes'"
+        if getattr(db, "is_postgres", False)
+        else "attempted_at >= datetime('now', '-15 minutes')"
+    )
     failures = db.execute(
-        """
+        f"""
         SELECT COUNT(*) FROM login_attempts
         WHERE login_type = ? AND email = ? AND remote_addr = ?
           AND succeeded = 0
-          AND attempted_at >= datetime('now', '-15 minutes')
+          AND {cutoff}
         """,
         (login_type, email, remote_addr),
     ).fetchone()[0]
@@ -115,8 +120,13 @@ def login_is_throttled(db, login_type, email, remote_addr):
 
 
 def record_login_attempt(db, login_type, email, remote_addr, succeeded):
+    stale_attempts = (
+        "attempted_at::timestamptz < CURRENT_TIMESTAMP - INTERVAL '1 day'"
+        if getattr(db, "is_postgres", False)
+        else "attempted_at < datetime('now', '-1 day')"
+    )
     db.execute(
-        "DELETE FROM login_attempts WHERE attempted_at < datetime('now', '-1 day')"
+        f"DELETE FROM login_attempts WHERE {stale_attempts}"
     )
     if succeeded:
         db.execute(

@@ -2,7 +2,6 @@
 
 import math
 import re
-import sqlite3
 from datetime import date, datetime, timedelta
 from functools import wraps
 from urllib.parse import urlsplit
@@ -18,7 +17,7 @@ from database.business import (
     record_login_attempt,
     valid_time,
 )
-from database.db import get_db
+from database.db import INTEGRITY_ERRORS, get_db
 from services.images import save_uploaded_image as save_image
 
 
@@ -195,11 +194,16 @@ def dashboard():
     stats["pending_orders"] = pending_orders
 
     # Monthly orders (last 12 months)
+    month_cutoff = (
+        "date_trunc('month', CURRENT_DATE - INTERVAL '11 months')::text"
+        if getattr(db, "is_postgres", False)
+        else "date('now', '-11 months')"
+    )
     monthly_orders = db.execute(
-        """
-        SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as count
+        f"""
+        SELECT SUBSTR(created_at, 1, 7) as month, COUNT(*) as count
         FROM orders
-        WHERE created_at >= date('now', '-11 months')
+        WHERE created_at >= {month_cutoff}
         GROUP BY month
         ORDER BY month
         """
@@ -208,10 +212,10 @@ def dashboard():
 
     # Monthly sales (last 12 months)
     monthly_sales = db.execute(
-        """
-        SELECT strftime('%Y-%m', created_at) as month, COALESCE(SUM(total), 0) as total
+        f"""
+        SELECT SUBSTR(created_at, 1, 7) as month, COALESCE(SUM(total), 0) as total
         FROM orders
-        WHERE created_at >= date('now', '-11 months')
+        WHERE created_at >= {month_cutoff}
         GROUP BY month
         ORDER BY month
         """
@@ -420,7 +424,7 @@ def doctors():
                 flash("Availability removed.", "success")
             else:
                 flash("Invalid doctor management action.", "error")
-        except sqlite3.IntegrityError:
+        except INTEGRITY_ERRORS:
             db.rollback()
             flash("That doctor email or availability already exists.", "error")
         return redirect(url_for("admin.doctors"))
@@ -515,7 +519,7 @@ def clinic_services():
                         )
                     db.commit()
                     flash("Clinic service saved.", "success")
-                except sqlite3.IntegrityError:
+                except INTEGRITY_ERRORS:
                     db.rollback()
                     flash("A clinic service with that name already exists.", "error")
         else:
@@ -711,7 +715,7 @@ def grooming_services():
                         )
                     db.commit()
                     flash("Grooming package saved.", "success")
-                except sqlite3.IntegrityError:
+                except INTEGRITY_ERRORS:
                     db.rollback()
                     flash("A package with that name already exists.", "error")
         else:
@@ -891,7 +895,7 @@ def boarding_facilities():
                             )
                         db.commit()
                         flash("Boarding facility saved.", "success")
-                    except sqlite3.IntegrityError:
+                    except INTEGRITY_ERRORS:
                         db.rollback()
                         flash("A facility with that name already exists.", "error")
         else:
@@ -1141,7 +1145,7 @@ def categories():
                         )
                     db.commit()
                     flash("Product category saved.", "success")
-                except sqlite3.IntegrityError:
+                except INTEGRITY_ERRORS:
                     db.rollback()
                     flash("That category name already exists.", "error")
         else:
@@ -1552,7 +1556,7 @@ def register_admin_cli(app):
                 (email, full_name, generate_password_hash(password)),
             )
             db.commit()
-        except sqlite3.IntegrityError as exc:
+        except INTEGRITY_ERRORS as exc:
             db.rollback()
             raise click.ClickException("An administrator with that email already exists.") from exc
         click.echo(f"Administrator provisioned: {email}")

@@ -44,6 +44,10 @@ def create_app(config_name=None, test_config=None):
         raise RuntimeError(
             "SECRET_KEY environment variable must be set in production mode."
         )
+    if app.config.get("VERCEL") and not app.config.get("DATABASE_URL"):
+        raise RuntimeError(
+            "DATABASE_URL must point to a persistent PostgreSQL database on Vercel."
+        )
 
     # Configure logging
     log_level = logging.DEBUG if config_name == "development" else logging.INFO
@@ -56,7 +60,7 @@ def create_app(config_name=None, test_config=None):
     )
     app.logger.setLevel(log_level)
 
-    # Initialize SQLite database foundation and request teardown
+    # Initialize the configured database foundation and request teardown
     db.init_app(app)
 
     # Register route blueprints
