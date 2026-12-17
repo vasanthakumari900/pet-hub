@@ -20,13 +20,14 @@
                 <div class="card-grid">
                     {% for pet in pets %}
                     <article class="info-card">
-                        <form method="post">
+                        <form method="post" enctype="multipart/form-data">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <input type="hidden" name="action" value="edit">
                             <input type="hidden" name="pet_id" value="{{ pet.id }}">
+                            {% if pet.profile_image %}<img class="pet-profile-image" src="{{ url_for('main.pet_photo', pet_id=pet.id) }}" alt="{{ pet.name }}">{% endif %}
                             <h3>{{ pet.name }}</h3>
                             <div class="form-grid">
-                                <label>Name<input name="name" value="{{ pet.name }}" required></label>
+                                <label>Name<input name="name" value="{{ pet.name }}" maxlength="100" required></label>
                                 <label>Species
                                     <select name="species" required>
                                         {% for species in ["Dog", "Cat", "Bird", "Rabbit", "Other"] %}
@@ -34,9 +35,15 @@
                                         {% endfor %}
                                     </select>
                                 </label>
-                                <label>Breed<input name="breed" value="{{ pet.breed or '' }}"></label>
+                                <label>Breed<input name="breed" value="{{ pet.breed or '' }}" maxlength="100"></label>
                                 <label>Age (years)<input name="age_years" type="number" min="0" max="100" value="{{ pet.age_years if pet.age_years is not none else '' }}"></label>
                                 <label>Weight (kg)<input name="weight_kg" type="number" min="0.1" max="1000" step="0.1" value="{{ pet.weight_kg if pet.weight_kg is not none else '' }}"></label>
+                                <label>Gender<select name="gender"><option value="">Not specified</option>{% for gender in ["Female", "Male", "Unknown"] %}<option value="{{ gender }}" {% if pet.gender == gender %}selected{% endif %}>{{ gender }}</option>{% endfor %}</select></label>
+                                <label>Date of birth<input name="date_of_birth" type="date" value="{{ pet.date_of_birth or '' }}"></label>
+                                <label>Color / markings<input name="color" value="{{ pet.color or '' }}" maxlength="80"></label>
+                                <label>Pet photo<input name="profile_image" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+                                <label class="form-grid-wide">Vaccination information<textarea name="vaccination_info" maxlength="3000" rows="3">{{ pet.vaccination_info or '' }}</textarea></label>
+                                <label class="form-grid-wide">Medical notes<textarea name="medical_notes" maxlength="3000" rows="3">{{ pet.medical_notes or '' }}</textarea></label>
                             </div>
                             <button class="btn btn-primary btn-sm" type="submit">Save pet</button>
                         </form>
@@ -51,15 +58,21 @@
                     <div class="empty-state"><h3>No pets added</h3><p>Add your first companion below.</p></div>
                     {% endfor %}
                 </div>
-                <form class="form-card" method="post">
+                <form class="form-card" method="post" enctype="multipart/form-data">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <h3>Add a pet</h3>
                     <div class="form-grid">
-                        <label>Pet name<input name="name" required></label>
+                        <label>Pet name<input name="name" maxlength="100" required></label>
                         <label>Species<select name="species" required><option value="">Select</option><option>Dog</option><option>Cat</option><option>Bird</option><option>Rabbit</option><option>Other</option></select></label>
-                        <label>Breed<input name="breed"></label>
+                        <label>Breed<input name="breed" maxlength="100"></label>
                         <label>Age (years)<input name="age_years" type="number" min="0" max="100"></label>
                         <label>Weight (kg)<input name="weight_kg" type="number" min="0.1" max="1000" step="0.1"></label>
+                        <label>Gender<select name="gender"><option value="">Not specified</option><option>Female</option><option>Male</option><option>Unknown</option></select></label>
+                        <label>Date of birth<input name="date_of_birth" type="date"></label>
+                        <label>Color / markings<input name="color" maxlength="80"></label>
+                        <label>Pet photo<input name="profile_image" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+                        <label class="form-grid-wide">Vaccination information<textarea name="vaccination_info" maxlength="3000" rows="3"></textarea></label>
+                        <label class="form-grid-wide">Medical notes<textarea name="medical_notes" maxlength="3000" rows="3"></textarea></label>
                     </div>
                     <button class="btn btn-primary" type="submit">Add pet</button>
                 </form>

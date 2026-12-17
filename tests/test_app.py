@@ -1,3 +1,5 @@
+import base64
+import io
 import os
 import sqlite3
 import tempfile
@@ -24,6 +26,10 @@ def app(tmp_path):
             "TESTING": True,
             "SECRET_KEY": "test-key-not-for-production",
             "DATABASE_PATH": str(database_path),
+            "UPLOAD_ROOT": str(tmp_path / "uploads"),
+            "PET_UPLOAD_FOLDER": str(tmp_path / "uploads" / "pets"),
+            "PRODUCT_UPLOAD_FOLDER": str(tmp_path / "uploads" / "products"),
+            "UPLOADS_ENABLED": True,
             "SESSION_COOKIE_SECURE": False,
         },
     )
@@ -129,6 +135,24 @@ def test_app_initializes_routes_templates_and_static_files(client):
     assert client.get("/static/js/booking.js").status_code == 200
     assert client.get("/products/1").status_code == 200
     assert client.get("/products/999999").status_code == 404
+
+
+def test_breed_and_care_editorial_pages_and_images(client):
+    from database.content import BREEDS, CARE_ARTICLES
+
+    assert client.get("/pet-information/labrador-retriever").status_code == 200
+    assert client.get("/pet-information/not-a-breed").status_code == 404
+    assert client.get("/pet-care-tips/dog-care-basics").status_code == 200
+    assert client.get("/pet-care-tips/not-an-article").status_code == 404
+    assert client.get("/pet-information?page=invalid").status_code == 200
+    assert client.get("/pet-care-tips?category=seasonal-care").status_code == 200
+
+    for image in {breed["image"] for breed in BREEDS} | {
+        article["image"] for article in CARE_ARTICLES
+    }:
+        response = client.get("/static/" + image)
+        assert response.status_code == 200, image
+        assert response.mimetype == "image/jpeg"
 
 
 def test_production_requires_secret_and_unknown_config_rejected(monkeypatch):
@@ -323,6 +347,73 @@ def test_pet_create_validation_and_customer_isolation(app):
         from database.db import get_db
 
         assert get_db().execute("SELECT COUNT(*) FROM appointments").fetchone()[0] == 0
+
+
+def test_pet_profile_fields_image_validation_and_private_photo_access(app):
+    owner = authenticated_client(app, "photo-owner@example.test")
+    other = authenticated_client(app, "photo-other@example.test")
+    token = set_csrf(owner)
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r9sAAAAASUVORK5CYII="
+    )
+    response = owner.post(
+        "/pets",
+        data={
+            "csrf_token": token,
+            "name": "Milo",
+            "species": "Dog",
+            "gender": "Male",
+            "date_of_birth": (date.today() - timedelta(days=365)).isoformat(),
+            "color": "Golden",
+            "vaccination_info": "Core vaccinations recorded",
+            "medical_notes": "Prefers quiet handling",
+            "profile_image": (io.BytesIO(png), "milo.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+
+    with app.app_context():
+        from database.db import get_db
+
+        pet = get_db().execute(
+            "SELECT * FROM pets WHERE name = 'Milo'"
+        ).fetchone()
+        assert pet["gender"] == "Male"
+        assert pet["color"] == "Golden"
+        assert pet["vaccination_info"] == "Core vaccinations recorded"
+        assert pet["medical_notes"] == "Prefers quiet handling"
+        pet_id = pet["id"]
+        photo_filename = pet["profile_image"]
+
+    photo = owner.get(f"/pets/{pet_id}/photo")
+    assert photo.status_code == 200
+    assert photo.mimetype == "image/png"
+    assert photo.headers["Cache-Control"] == "private, no-store"
+    assert other.get(f"/pets/{pet_id}/photo").status_code == 404
+    assert app.test_client().get(f"/pets/{pet_id}/photo").status_code == 302
+
+    token = set_csrf(owner)
+    owner.post(
+        "/pets",
+        data={
+            "csrf_token": token,
+            "action": "edit",
+            "pet_id": str(pet_id),
+            "name": "Milo",
+            "species": "Dog",
+            "profile_image": (io.BytesIO(b"<html>not an image</html>"), "bad.jpg"),
+        },
+        content_type="multipart/form-data",
+    )
+    with app.app_context():
+        from database.db import get_db
+
+        updated = get_db().execute(
+            "SELECT name, profile_image FROM pets WHERE id = ?", (pet_id,)
+        ).fetchone()
+        assert updated["name"] == "Milo"
+        assert updated["profile_image"] == photo_filename
 
 
 def test_booking_date_validation_and_valid_customer_booking(app):

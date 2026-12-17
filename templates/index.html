@@ -32,22 +32,10 @@
             </div>
         </div>
 
-        <div class="hero-visual" aria-hidden="true">
+        <div class="hero-visual">
             <div class="hero-card">
                 <div class="hero-card-badge">PET HUB Care Promise</div>
-                <svg class="hero-illustration" viewBox="0 0 360 270" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <rect width="360" height="270" rx="24" fill="#F8F5EF"/>
-                    <circle cx="180" cy="135" r="95" fill="#173F35" fill-opacity="0.08"/>
-                    <circle cx="180" cy="135" r="68" fill="#E8A45B" fill-opacity="0.22"/>
-                    <!-- Stylized Pet Silhouette + Heart Badge -->
-                    <path d="M180 142C155 142 135 162 135 186C135 200 146 211 160 211C168 211 174 207 180 207C186 207 192 211 200 211C214 211 225 200 225 186C225 162 205 142 180 142Z" fill="#173F35"/>
-                    <circle cx="130" cy="116" r="18" fill="#173F35"/>
-                    <circle cx="160" cy="83" r="19" fill="#173F35"/>
-                    <circle cx="200" cy="83" r="19" fill="#173F35"/>
-                    <circle cx="230" cy="116" r="18" fill="#173F35"/>
-                    <circle cx="180" cy="176" r="14" fill="#E8A45B"/>
-                    <path d="M174 176H186M180 170V182" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
-                </svg>
+                <img class="hero-illustration" src="{{ url_for('static', filename='images/breeds/dog-01.jpg') }}" alt="Golden retriever enjoying time outdoors" fetchpriority="high">
                 <div class="hero-card-footer">
                     <div>
                         <span class="card-label">Integrated Platform</span>
@@ -128,6 +116,36 @@
                 </a>
             </article>
         </div>
+    </div>
+</section>
+
+<section class="section breed-feature-section">
+    <div class="container">
+        <div class="section-header"><span class="section-tag">Meet your companion</span><h2>Explore popular breed profiles</h2><p>Get a helpful introduction to temperament, exercise, grooming and the homes pets thrive in.</p></div>
+        <div class="cards-grid three-cols editorial-grid">
+            {% for breed in featured_breeds %}
+            <article class="info-card editorial-card">
+                <img class="editorial-image" src="{{ url_for('static', filename=breed.image) }}" alt="{{ breed.name }}" loading="lazy">
+                <div class="editorial-card-body"><span class="category-pill">{{ breed.category|title }}</span><h3>{{ breed.name }}</h3><p>{{ breed.summary }}</p><a class="text-link" href="{{ url_for('main.breed_detail', slug=breed.slug) }}">Explore profile <span aria-hidden="true">→</span></a></div>
+            </article>
+            {% endfor %}
+        </div>
+        <p class="section-action"><a class="btn btn-outline" href="{{ url_for('main.pet_information') }}">Browse all pet information</a></p>
+    </div>
+</section>
+
+<section class="section content-section">
+    <div class="container">
+        <div class="section-header"><span class="section-tag">Practical guidance</span><h2>Helpful care guides for everyday life</h2></div>
+        <div class="cards-grid three-cols editorial-grid">
+            {% for article in featured_articles %}
+            <article class="info-card editorial-card">
+                <img class="editorial-image" src="{{ url_for('static', filename=article.image) }}" alt="" loading="lazy">
+                <div class="editorial-card-body"><span class="category-pill">{{ article.category }}</span><h3>{{ article.title }}</h3><p>{{ article.summary }}</p><a class="text-link" href="{{ url_for('main.care_article', slug=article.slug) }}">Read guide <span aria-hidden="true">→</span></a></div>
+            </article>
+            {% endfor %}
+        </div>
+        <p class="section-action"><a class="btn btn-outline" href="{{ url_for('main.care_tips') }}">Explore all care tips</a></p>
     </div>
 </section>
 

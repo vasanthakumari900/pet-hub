@@ -279,6 +279,14 @@ def init_db(db_path):
                 "low_stock_threshold": "INTEGER NOT NULL DEFAULT 5",
                 "is_active": "INTEGER NOT NULL DEFAULT 1",
             },
+            "pets": {
+                "gender": "TEXT NOT NULL DEFAULT ''",
+                "date_of_birth": "TEXT",
+                "color": "TEXT NOT NULL DEFAULT ''",
+                "profile_image": "TEXT",
+                "vaccination_info": "TEXT NOT NULL DEFAULT ''",
+                "medical_notes": "TEXT NOT NULL DEFAULT ''",
+            },
             "orders": {
                 "payment_method": "TEXT NOT NULL DEFAULT 'Cash on Delivery'",
                 "inventory_restocked": "INTEGER NOT NULL DEFAULT 0",

@@ -12,7 +12,11 @@
   </select></label>
   <button class="btn btn-primary" type="submit">Apply filters</button>
 </form>
-<div class="cards-grid three-cols">{% for pet in pets %}<article class="info-card"><span class="category-pill">{{ pet.category|title }}</span><h3>{{ pet.name }}</h3><p>{{ pet.summary }}</p><h4>General care</h4><p>{{ pet.care }}</p></article>{% else %}<div class="empty-state"><h3>No matches found</h3><p>Try another search or category.</p></div>{% endfor %}</div>
+<div class="cards-grid three-cols editorial-grid">{% for pet in pets %}<article class="info-card editorial-card">
+  {% if pet.image %}<img class="editorial-image" src="{{ url_for('static', filename=pet.image) }}" alt="{{ pet.name }}" loading="lazy">{% endif %}
+  <div class="editorial-card-body"><span class="category-pill">{{ pet.category|title }}</span><h3>{{ pet.name }}</h3><p>{{ pet.summary }}</p><h4>General care</h4><p>{{ pet.care }}</p>
+  {% if pet.slug %}<a class="text-link" href="{{ url_for('main.breed_detail', slug=pet.slug) }}">Explore breed profile <span aria-hidden="true">→</span></a>{% endif %}</div>
+</article>{% else %}<div class="empty-state"><h3>No matches found</h3><p>Try another search or category.</p></div>{% endfor %}</div>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Pet information pages">
   {% if page > 1 %}

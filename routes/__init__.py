@@ -10,12 +10,14 @@ from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
+    current_app,
     abort,
     flash,
     jsonify,
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -28,7 +30,9 @@ from database.business import (
     record_login_attempt,
     valid_time,
 )
+from database.content import BREEDS, CARE_ARTICLES
 from database.db import get_db
+from services.images import save_uploaded_image
 from services.email import (
     send_welcome_email,
     send_booking_confirmation,
@@ -90,6 +94,69 @@ def owned_pet_id(db, pet_id, user_id):
     return pet_id if row else False
 
 
+def page_argument():
+    return max(1, request.args.get("page", 1, type=int) or 1)
+
+
+def pet_image_upload():
+    image = request.files.get("profile_image")
+    if not image or not image.filename:
+        return None, False
+    if not current_app.config.get("UPLOADS_ENABLED", True):
+        return None, True
+    filename = save_uploaded_image(image, current_app.config["PET_UPLOAD_FOLDER"])
+    return filename, filename is None
+
+
+def pet_profile_from_form(existing_image=None):
+    name = request.form.get("name", "").strip()
+    species = request.form.get("species", "").strip().title()
+    breed = request.form.get("breed", "").strip()
+    age = request.form.get("age_years", "").strip()
+    weight = request.form.get("weight_kg", "").strip()
+    gender = request.form.get("gender", "").strip().title()
+    date_of_birth = request.form.get("date_of_birth", "").strip()
+    color = request.form.get("color", "").strip()
+    vaccination_info = request.form.get("vaccination_info", "").strip()
+    medical_notes = request.form.get("medical_notes", "").strip()
+
+    try:
+        age_value = int(age) if age else None
+        weight_value = float(weight) if weight else None
+        birth_date_value = date.fromisoformat(date_of_birth) if date_of_birth else None
+    except (TypeError, ValueError):
+        return None, "Enter a valid age, weight and date of birth."
+
+    if (
+        not name or len(name) > 100 or species not in {"Dog", "Cat", "Bird", "Rabbit", "Other"}
+        or gender not in {"", "Female", "Male", "Unknown"}
+        or len(breed) > 100 or len(color) > 80
+        or len(vaccination_info) > 3000 or len(medical_notes) > 3000
+        or (age_value is not None and not 0 <= age_value <= 100)
+        or (weight_value is not None and not 0 < weight_value <= 1000)
+        or (birth_date_value and birth_date_value > date.today())
+    ):
+        return None, "Enter valid pet details. Check the species, measurements and profile fields."
+
+    image, invalid_image = pet_image_upload()
+    if invalid_image:
+        return None, "The pet photo must be a supported image under 5 MB."
+
+    return {
+        "name": name,
+        "species": species,
+        "breed": breed or None,
+        "age_years": age_value,
+        "weight_kg": weight_value,
+        "gender": gender,
+        "date_of_birth": date_of_birth or None,
+        "color": color,
+        "profile_image": image or existing_image,
+        "vaccination_info": vaccination_info,
+        "medical_notes": medical_notes,
+    }, None
+
+
 def safe_next_url(target):
     if not target or "\\" in target or any(ord(char) < 32 for char in target):
         return None
@@ -128,7 +195,13 @@ def home():
     featured = get_db().execute(
         "SELECT * FROM products WHERE is_featured = 1 AND is_active = 1 ORDER BY id LIMIT 6"
     ).fetchall()
-    return render_template("index.html", featured=featured)
+    return render_template(
+        "index.html",
+        featured=featured,
+        featured_breeds=[breed for breed in BREEDS if breed["category"] == "dogs"][:4]
+        + [breed for breed in BREEDS if breed["category"] == "cats"][:2],
+        featured_articles=CARE_ARTICLES[:3],
+    )
 
 
 @main_bp.route("/about")
@@ -141,20 +214,20 @@ def pet_information():
     query = request.args.get("q", "").strip().lower()
     category = request.args.get("category", "").strip().lower()
     sort = request.args.get("sort", "name")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
-    pets = [
-        {"name": "Golden Retriever", "category": "dogs", "summary": "Friendly, trainable family dogs that need regular exercise.", "care": "Daily walks, coat brushing, balanced food and social activity."},
-        {"name": "Persian Cat", "category": "cats", "summary": "Calm indoor cats with distinctive long coats.", "care": "Daily brushing, clean litter areas, eye care and indoor enrichment."},
+    pets = list(BREEDS) + [
         {"name": "Budgerigar", "category": "birds", "summary": "Social, intelligent small birds that thrive on interaction.", "care": "Spacious cage, varied diet, daily enrichment and safe flight time."},
         {"name": "Holland Lop Rabbit", "category": "rabbits", "summary": "Gentle companion rabbits that need a spacious habitat.", "care": "Unlimited hay, fresh greens, chew toys and regular nail care."},
         {"name": "Syrian Hamster", "category": "other", "summary": "Small, mostly nocturnal pets best housed individually.", "care": "Deep bedding, large enclosure, a balanced diet and a running wheel."},
-        {"name": "Indian Pariah Dog", "category": "dogs", "summary": "Adaptable, resilient and usually low-maintenance dogs.", "care": "Vaccination, parasite control, exercise and positive socialisation."},
     ]
     if category:
         pets = [pet for pet in pets if pet["category"] == category]
     if query:
-        pets = [pet for pet in pets if query in (pet["name"] + pet["summary"] + pet["care"]).lower()]
+        pets = [
+            pet for pet in pets
+            if query in " ".join(str(value) for value in pet.values()).lower()
+        ]
 
     order_funcs = {
         "name": lambda p: p["name"].lower(),
@@ -171,25 +244,36 @@ def pet_information():
     return render_template("pet_information.html", pets=pets, query=query, category=category, sort=sort, page=page, total_pages=total_pages, total=total)
 
 
+@main_bp.route("/pet-information/<slug>")
+def breed_detail(slug):
+    breed = next((item for item in BREEDS if item["slug"] == slug), None)
+    if not breed:
+        abort(404)
+    related = [
+        item for item in BREEDS
+        if item["category"] == breed["category"] and item["slug"] != slug
+    ][:3]
+    return render_template("breed_detail.html", breed=breed, related=related)
+
+
 @main_bp.route("/pet-care-tips")
 def care_tips():
     query = request.args.get("q", "").strip().lower()
     category = request.args.get("category", "").strip().lower()
     sort = request.args.get("sort", "title")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
-    tips = [
-        {"title": "Build a balanced feeding routine", "category": "feeding", "text": "Choose complete food for the species and life stage. Measure portions and provide fresh water daily."},
-        {"title": "Brush before tangles develop", "category": "grooming", "text": "Use an appropriate brush and keep sessions positive. Avoid cutting close to the skin."},
-        {"title": "Keep the coat and bedding clean", "category": "hygiene", "text": "Clean paws, bedding and living areas routinely. Use pet-safe products and avoid scented harsh chemicals."},
-        {"title": "Make daily movement enjoyable", "category": "exercise", "text": "Use age-appropriate walks, play and enrichment while watching for fatigue or overheating."},
-        {"title": "Stay ahead of preventive care", "category": "vaccination", "text": "Maintain a vaccination and parasite-control schedule with a qualified veterinarian."},
-        {"title": "Notice changes early", "category": "wellness", "text": "Track appetite, thirst, stool, weight and behaviour. Seek veterinary care promptly for persistent changes."},
-    ]
+    tips = list(CARE_ARTICLES)
+    categories = sorted({
+        tip["category"].lower().replace(" ", "-") for tip in CARE_ARTICLES
+    })
     if category:
-        tips = [tip for tip in tips if tip["category"] == category]
+        tips = [tip for tip in tips if tip["category"].lower().replace(" ", "-") == category]
     if query:
-        tips = [tip for tip in tips if query in (tip["title"] + tip["text"]).lower()]
+        tips = [
+            tip for tip in tips
+            if query in (tip["title"] + tip["summary"] + " ".join(tip["paragraphs"])).lower()
+        ]
 
     order_funcs = {
         "title": lambda t: t["title"].lower(),
@@ -203,14 +287,27 @@ def care_tips():
     offset = (page - 1) * per_page
     tips = tips[offset:offset + per_page]
 
-    return render_template("care_tips.html", tips=tips, query=query, category=category, sort=sort, page=page, total_pages=total_pages, total=total)
+    return render_template(
+        "care_tips.html", tips=tips, categories=categories, query=query,
+        category=category, sort=sort, page=page,
+        total_pages=total_pages, total=total
+    )
+
+
+@main_bp.route("/pet-care-tips/<slug>")
+def care_article(slug):
+    article = next((item for item in CARE_ARTICLES if item["slug"] == slug), None)
+    if not article:
+        abort(404)
+    related = [item for item in CARE_ARTICLES if item["slug"] != slug][:3]
+    return render_template("care_article.html", article=article, related=related)
 
 
 @main_bp.route("/clinic")
 def clinic():
     query = request.args.get("q", "").strip().lower()
     sort = request.args.get("sort", "name")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
     db = get_db()
     base_sql = "FROM clinic_services WHERE is_active = 1"
@@ -244,7 +341,7 @@ def clinic():
 def grooming():
     query = request.args.get("q", "").strip().lower()
     sort = request.args.get("sort", "name")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
     db = get_db()
     base_sql = "FROM grooming_services WHERE is_active = 1"
@@ -279,7 +376,7 @@ def grooming():
 def boarding():
     query = request.args.get("q", "").strip().lower()
     sort = request.args.get("sort", "name")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
     db = get_db()
     base_sql = "FROM boarding_facilities WHERE is_active = 1"
@@ -315,7 +412,7 @@ def shop():
     query = request.args.get("q", "").strip()
     category = request.args.get("category", "").strip()
     sort = request.args.get("sort", "featured")
-    page = max(1, int(request.args.get("page", 1)))
+    page = page_argument()
     per_page = 12
     db = get_db()
 
@@ -557,62 +654,74 @@ def pets():
             flash("Pet removed.", "success")
         elif action == "edit":
             pet_id = owned_pet_id(db, request.form.get("pet_id"), session["user_id"])
-            name = request.form.get("name", "").strip()
-            species = request.form.get("species", "").strip().title()
-            breed = request.form.get("breed", "").strip()
-            age = request.form.get("age_years", "").strip()
-            weight = request.form.get("weight_kg", "").strip()
-            try:
-                age_value = int(age) if age else None
-                weight_value = float(weight) if weight else None
-                valid_measurements = (
-                    (age_value is None or 0 <= age_value <= 100)
-                    and (weight_value is None or 0 < weight_value <= 1000)
-                )
-            except ValueError:
-                valid_measurements = False
-                age_value = weight_value = None
             if pet_id is False:
                 flash("Pet not found in your account.", "error")
-            elif not name or species not in {"Dog", "Cat", "Bird", "Rabbit", "Other"} or not valid_measurements:
-                flash("Enter a valid pet name, species, age and weight.", "error")
             else:
-                db.execute(
-                    "UPDATE pets SET name = ?, species = ?, breed = ?, age_years = ?, weight_kg = ? WHERE id = ? AND user_id = ?",
-                    (name, species, breed or None, age_value, weight_value, pet_id, session["user_id"]),
-                )
-                db.commit()
-                flash("Pet profile updated.", "success")
+                existing = db.execute(
+                    "SELECT profile_image FROM pets WHERE id = ? AND user_id = ?",
+                    (pet_id, session["user_id"]),
+                ).fetchone()
+                profile, error = pet_profile_from_form(existing["profile_image"])
+                if error:
+                    flash(error, "error")
+                else:
+                    db.execute(
+                        """
+                        UPDATE pets SET name = ?, species = ?, breed = ?, age_years = ?,
+                            weight_kg = ?, gender = ?, date_of_birth = ?, color = ?,
+                            profile_image = ?, vaccination_info = ?, medical_notes = ?
+                        WHERE id = ? AND user_id = ?
+                        """,
+                        (
+                            profile["name"], profile["species"], profile["breed"],
+                            profile["age_years"], profile["weight_kg"], profile["gender"],
+                            profile["date_of_birth"], profile["color"], profile["profile_image"],
+                            profile["vaccination_info"], profile["medical_notes"],
+                            pet_id, session["user_id"],
+                        ),
+                    )
+                    db.commit()
+                    flash("Pet profile updated.", "success")
         else:
-            name = request.form.get("name", "").strip()
-            species = request.form.get("species", "").strip()
-            breed = request.form.get("breed", "").strip()
-            age = request.form.get("age_years", "").strip()
-            weight = request.form.get("weight_kg", "").strip()
-            try:
-                age_value = int(age) if age else None
-                weight_value = float(weight) if weight else None
-                valid_measurements = (
-                    (age_value is None or 0 <= age_value <= 100)
-                    and (weight_value is None or 0 < weight_value <= 1000)
-                )
-            except ValueError:
-                valid_measurements = False
-                age_value = weight_value = None
-            species = species.title()
-            if len(name) < 1 or species not in {"Dog", "Cat", "Bird", "Rabbit", "Other"}:
-                flash("Pet name and a valid species are required.", "error")
-            elif not valid_measurements:
-                flash("Enter a valid age and weight.", "error")
+            profile, error = pet_profile_from_form()
+            if error:
+                flash(error, "error")
             else:
                 db.execute(
-                    "INSERT INTO pets (user_id, name, species, breed, age_years, weight_kg) VALUES (?, ?, ?, ?, ?, ?)",
-                    (session["user_id"], name, species, breed or None, age_value, weight_value),
+                    """
+                    INSERT INTO pets (
+                        user_id, name, species, breed, age_years, weight_kg, gender,
+                        date_of_birth, color, profile_image, vaccination_info, medical_notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session["user_id"], profile["name"], profile["species"],
+                        profile["breed"], profile["age_years"], profile["weight_kg"],
+                        profile["gender"], profile["date_of_birth"], profile["color"],
+                        profile["profile_image"], profile["vaccination_info"],
+                        profile["medical_notes"],
+                    ),
                 )
                 db.commit()
                 flash("Pet added to your profile.", "success")
     pets_list = db.execute("SELECT * FROM pets WHERE user_id = ? ORDER BY name", (session["user_id"],)).fetchall()
     return render_template("pets.html", pets=pets_list)
+
+
+@main_bp.route("/pets/<int:pet_id>/photo")
+@login_required
+def pet_photo(pet_id):
+    pet = get_db().execute(
+        "SELECT profile_image FROM pets WHERE id = ? AND user_id = ?",
+        (pet_id, session["user_id"]),
+    ).fetchone()
+    if not pet or not pet["profile_image"]:
+        abort(404)
+    response = send_from_directory(
+        current_app.config["PET_UPLOAD_FOLDER"], pet["profile_image"]
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @main_bp.route("/clinic-appointments", methods=["GET", "POST"])

@@ -14,6 +14,7 @@ __pycache__/
 # Local SQLite database & environment files
 database/*.db
 instance/*.db
+instance/uploads/
 *.sqlite
 *.sqlite3
 .env
@@ -22,6 +23,8 @@ instance/*.db
 
 # User uploads
 static/uploads/
+server_err.log
+server_out.log
 
 # IDE & OS files
 .vscode/

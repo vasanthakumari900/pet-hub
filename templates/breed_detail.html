@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ breed.name }} | Pet Information{% endblock %}
+{% block content %}
+<section class="editorial-hero">
+  <div class="container editorial-hero-grid">
+    <div>
+      <a class="text-link" href="{{ url_for('main.pet_information') }}">← All pet profiles</a>
+      <span class="section-tag">{{ breed.category|title }} breed profile</span>
+      <h1>{{ breed.name }}</h1>
+      <p class="hero-lead">{{ breed.summary }}</p>
+      <div class="editorial-facts">
+        <div><span>Origin</span><strong>{{ breed.origin }}</strong></div>
+        <div><span>Size</span><strong>{{ breed.size }}</strong></div>
+        <div><span>Typical lifespan</span><strong>{{ breed.lifespan }}</strong></div>
+      </div>
+    </div>
+    <img class="editorial-hero-image" src="{{ url_for('static', filename=breed.image) }}" alt="{{ breed.name }}" fetchpriority="high">
+  </div>
+</section>
+<section class="section">
+  <div class="container editorial-detail-grid">
+    <article class="editorial-copy">
+      <h2>Personality and home life</h2>
+      <p>{{ breed.temperament }}. Individual pets vary, and early positive socialisation can help them feel comfortable in everyday settings.</p>
+      <h2>Exercise and enrichment</h2>
+      <p>{{ breed.exercise }}. Adjust activity to your companion's age, health and individual ability.</p>
+      <h2>Grooming</h2>
+      <p>{{ breed.grooming }}.</p>
+      <div class="medical-note"><strong>Every pet is an individual.</strong> Breed profiles are general education, not a substitute for advice from a veterinarian or qualified behaviour professional.</div>
+    </article>
+    <aside class="info-card breed-aside"><span class="section-tag">A suitable home</span><p>{{ breed.home }}.</p><a class="btn btn-primary" href="{{ url_for('main.clinic') }}">Explore clinic services</a></aside>
+  </div>
+</section>
+{% if related %}
+<section class="section content-section">
+  <div class="container"><div class="section-header"><span class="section-tag">More profiles</span><h2>Similar companions</h2></div>
+    <div class="cards-grid three-cols editorial-grid">{% for item in related %}
+      <article class="info-card editorial-card"><img class="editorial-image" src="{{ url_for('static', filename=item.image) }}" alt="{{ item.name }}" loading="lazy"><div class="editorial-card-body"><h3>{{ item.name }}</h3><p>{{ item.summary }}</p><a class="text-link" href="{{ url_for('main.breed_detail', slug=item.slug) }}">View profile <span aria-hidden="true">→</span></a></div></article>
+    {% endfor %}</div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

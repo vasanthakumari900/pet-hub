@@ -1,36 +1,22 @@
 /* ==========================================================================
    PET HUB — Core Design System & Foundation Stylesheet
-   Brand Palette (Medical/Clinic Professional):
-     - Primary Blue:       #0D47A1
-     - Primary Dark:       #0A3D8C
-     - Secondary Blue:     #1976D2
-     - Accent Blue:        #2196F3
-     - Light Blue BG:      #E3F2FD
-     - Page Background:    #F5F9FF
-     - Pure White:         #FFFFFF
-     - Text Navy:          #1A2A3A
-     - Text Muted:         #5A6F8A
-     - Border:             #D0E0F0
-     - Success Green:      #2E7D32
-     - Error Red:          #C62828
-     - Warning Amber:      #F57F17
    ========================================================================== */
 
 :root {
-    --color-primary: #0D47A1;
-    --color-primary-dark: #0A3D8C;
-    --color-secondary: #1976D2;
-    --color-accent: #2196F3;
-    --color-accent-hover: #1E88E5;
-    --color-light-bg: #E3F2FD;
-    --color-page-bg: #F5F9FF;
+    --color-primary: #173F35;
+    --color-primary-dark: #103329;
+    --color-secondary: #2A6A51;
+    --color-accent: #E8A45B;
+    --color-accent-hover: #9A5418;
+    --color-light-bg: #EAEFE7;
+    --color-page-bg: #FBF7EF;
     --color-white: #FFFFFF;
-    --color-text: #1A2A3A;
-    --color-text-muted: #5A6F8A;
-    --color-border: #D0E0F0;
+    --color-text: #26332D;
+    --color-text-muted: #637069;
+    --color-border: #E2DDD2;
     --color-success: #2E7D32;
     --color-error: #C62828;
-    --color-warning: #F57F17;
+    --color-warning: #A85D12;
 
     --font-heading: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -38,8 +24,8 @@
     --radius-sm: 8px;
     --radius-md: 14px;
     --radius-lg: 22px;
-    --shadow-sm: 0 4px 14px rgba(13, 71, 161, 0.06);
-    --shadow-md: 0 12px 32px rgba(13, 71, 161, 0.10);
+    --shadow-sm: 0 4px 14px rgba(23, 63, 53, 0.07);
+    --shadow-md: 0 12px 32px rgba(23, 63, 53, 0.13);
     --transition: 0.25s ease;
 }
 
@@ -1164,5 +1150,249 @@ img {
     }
     a {
         text-decoration: underline;
+    }
+}
+
+.hero-badge {
+    background-color: rgba(23, 63, 53, 0.1);
+}
+
+.section-tag,
+.category-pill,
+.brand-text span {
+    color: var(--color-accent-hover);
+}
+
+.section-tag.section-tag-light {
+    color: var(--color-accent);
+}
+
+.btn-accent:hover {
+    background-color: var(--color-accent-hover);
+    color: var(--color-white);
+}
+
+.filter-bar input:focus,
+.filter-bar select:focus {
+    outline: 3px solid rgba(232, 164, 91, 0.28);
+    border-color: var(--color-accent-hover);
+}
+
+.editorial-grid {
+    align-items: stretch;
+}
+
+.editorial-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+}
+
+.editorial-image {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    background: var(--color-light-bg);
+}
+
+.editorial-card-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1.35rem;
+}
+
+.editorial-card-body > p {
+    color: var(--color-text-muted);
+}
+
+.editorial-card-body .text-link {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+
+.editorial-meta {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: auto;
+    padding-top: 1rem;
+    color: var(--color-text-muted);
+    font-size: 0.9rem;
+}
+
+.text-link {
+    color: var(--color-secondary);
+    font-weight: 700;
+}
+
+.text-link:hover {
+    color: var(--color-primary-dark);
+    text-decoration: underline;
+}
+
+.section-action {
+    margin-top: 2rem;
+    text-align: center;
+}
+
+.breed-feature-section {
+    background: var(--color-light-bg);
+}
+
+.editorial-hero {
+    padding: 3.75rem 0;
+    background: linear-gradient(135deg, #F5EBDD, var(--color-light-bg));
+}
+
+.editorial-hero-grid,
+.editorial-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.85fr);
+    align-items: center;
+    gap: 3rem;
+}
+
+.editorial-hero h1 {
+    margin: 0.5rem 0 1rem;
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+}
+
+.editorial-hero .text-link {
+    display: inline-flex;
+    margin-bottom: 1.25rem;
+}
+
+.editorial-hero-image {
+    width: 100%;
+    max-height: 430px;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+}
+
+.editorial-facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+}
+
+.editorial-facts div {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.85rem;
+    background: rgba(255, 255, 255, 0.75);
+    border-radius: var(--radius-sm);
+}
+
+.editorial-facts span,
+.editorial-read-time {
+    color: var(--color-text-muted);
+    font-size: 0.9rem;
+}
+
+.editorial-facts strong {
+    color: var(--color-primary);
+}
+
+.editorial-detail-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(250px, 0.6fr);
+    align-items: start;
+}
+
+.editorial-copy {
+    max-width: 760px;
+}
+
+.editorial-copy h2:first-child {
+    margin-top: 0;
+}
+
+.editorial-copy p {
+    margin-bottom: 1.2rem;
+    color: var(--color-text-muted);
+    font-size: 1.05rem;
+}
+
+.article-copy {
+    margin: 0 auto;
+}
+
+.breed-aside {
+    display: grid;
+    gap: 1rem;
+}
+
+.breed-aside .btn {
+    justify-self: start;
+}
+
+.form-grid-wide {
+    grid-column: 1 / -1;
+}
+
+.pet-profile-image {
+    width: 120px;
+    height: 120px;
+    margin-bottom: 1rem;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid var(--color-light-bg);
+}
+
+.service-page-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+    align-items: center;
+    gap: 2.5rem;
+}
+
+.service-page-hero img {
+    width: 100%;
+    max-height: 320px;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+}
+
+@media (max-width: 768px) {
+    .editorial-hero-grid,
+    .editorial-detail-grid,
+    .service-page-hero {
+        grid-template-columns: 1fr;
+        gap: 1.75rem;
+    }
+
+    .editorial-hero {
+        padding: 2.5rem 0;
+    }
+
+    .editorial-facts {
+        grid-template-columns: 1fr;
+    }
+
+    .form-grid-wide {
+        grid-column: auto;
+    }
+
+    .editorial-hero-image {
+        max-height: 300px;
+    }
+
+    .service-page-hero img {
+        max-height: 260px;
+    }
+}
+
+@media (min-width: 769px) {
+    .nav-toggle {
+        display: none;
     }
 }

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ article.title }} | Pet Care Tips{% endblock %}
+{% block content %}
+<section class="editorial-hero">
+  <div class="container editorial-hero-grid">
+    <div>
+      <a class="text-link" href="{{ url_for('main.care_tips') }}">← All care articles</a>
+      <span class="section-tag">{{ article.category }}</span>
+      <h1>{{ article.title }}</h1>
+      <p class="hero-lead">{{ article.summary }}</p>
+      <p class="editorial-read-time">{{ article.minutes }} minute read</p>
+    </div>
+    <img class="editorial-hero-image" src="{{ url_for('static', filename=article.image) }}" alt="" fetchpriority="high">
+  </div>
+</section>
+<section class="section">
+  <div class="container editorial-copy article-copy">
+    {% for paragraph in article.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+    <div class="medical-note"><strong>Educational information only:</strong> this guide is not a diagnosis or treatment plan. Contact a veterinarian for advice about your pet's individual health.</div>
+  </div>
+</section>
+{% if related %}
+<section class="section content-section">
+  <div class="container"><div class="section-header"><span class="section-tag">Keep learning</span><h2>Related care guides</h2></div>
+    <div class="cards-grid three-cols editorial-grid">{% for item in related %}
+      <article class="info-card editorial-card"><img class="editorial-image" src="{{ url_for('static', filename=item.image) }}" alt="" loading="lazy"><div class="editorial-card-body"><span class="category-pill">{{ item.category }}</span><h3>{{ item.title }}</h3><p>{{ item.summary }}</p><a class="text-link" href="{{ url_for('main.care_article', slug=item.slug) }}">Read article <span aria-hidden="true">→</span></a></div></article>
+    {% endfor %}</div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -37,6 +37,16 @@ class Config:
     DATABASE_PATH = resolve_database_path()
     # True when the database lives on a temporary disk (serverless hosting)
     DATABASE_IS_TEMPORARY = bool(os.environ.get("VERCEL"))
+    MAX_CONTENT_LENGTH = 6 * 1024 * 1024
+    UPLOADS_ENABLED = not bool(os.environ.get("VERCEL"))
+    UPLOAD_ROOT = os.environ.get(
+        "UPLOAD_ROOT", os.path.join(BASE_DIR, "instance", "uploads")
+    )
+    PET_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "pets")
+    PRODUCT_UPLOAD_FOLDER = os.environ.get(
+        "PRODUCT_UPLOAD_FOLDER",
+        os.path.join(BASE_DIR, "static", "uploads", "products"),
+    )
 
     # Safe session cookie settings
     SESSION_COOKIE_NAME = "pet_hub_session"

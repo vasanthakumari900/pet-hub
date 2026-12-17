@@ -60,17 +60,16 @@ Set `FLASK_ENV=production` and a long random `SECRET_KEY` in the deployment
 environment. When running on Vercel, the app defaults to production mode and
 fails startup if `SECRET_KEY` is absent.
 
-The app's SQLite database on Vercel is placed in `/tmp`. That filesystem is
-ephemeral: SQLite data can disappear between invocations and must not be
-treated as production-persistent storage. Before storing real customer,
-booking, or order data in production, provision a persistent external database
-and explicitly approve/adapt the database integration. This project has not
-been deployed or validated against Vercel in this audit.
-
 SQLite on Vercel is temporary and is not suitable for durable customer,
 booking, or order data. Before production use, provision a persistent external
 database and explicitly approve/adapt the database integration. This project
 has not been deployed or validated against Vercel.
+
+Vercel's serverless filesystem is ephemeral and may be read-only outside `/tmp`.
+The app disables file uploads when the `VERCEL` environment variable is set;
+committed static images remain available. Production uploads require durable
+object storage, and production records require a persistent external database.
+Neither integration is configured in this project.
 
 The schema initializer applies additive SQLite column/index changes and keeps
 the existing `boarding_reservations` table. `boarding_bookings` is a
@@ -79,7 +78,8 @@ Always back up the local database before deployment or manual schema work.
 
 ## Current scope and known missing features
 
-Implemented: public information pages, customer registration/login/logout,
+Implemented: public information pages, breed profiles and care articles,
+customer registration/login/logout,
 profile updates, pet create/edit/delete, clinic doctor schedules and
 double-booking prevention, configurable clinic/grooming services, boarding
 facility capacity and per-night estimates, product categories and inventory,
@@ -89,8 +89,7 @@ Seeded product records and service-page prices are demonstration data. Checkout
 does not process a payment, contact messages do not trigger email notifications,
 and business contact details have not been configured.
 
-Product images are managed through validated HTTPS or local static-image
-references; arbitrary file uploads are not supported. Checkout records an
-order request only and does not process payments. Persistent production data
-requires an external database; no Vercel deployment or external database
-integration has been validated.
+Local product and private pet-profile images are validated and uploaded under
+the configured local upload paths. Pet photos are served only to their owner.
+Uploads are disabled on Vercel until durable object storage is configured.
+Checkout records an order request only and does not process payments.

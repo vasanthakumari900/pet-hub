@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% if service == "clinic" %}
-{% set title="Pet Clinic" %}{% set eyebrow="Veterinary care" %}{% set lead="Compassionate checkups, preventive care and consultations for every life stage." %}{% set link=url_for('main.clinic_appointments') %}
+{% set title="Pet Clinic" %}{% set eyebrow="Veterinary care" %}{% set lead="Compassionate checkups, preventive care and consultations for every life stage." %}{% set link=url_for('main.clinic_appointments') %}{% set hero_image="images/features/pet-vaccination.jpg" %}
 {% elif service == "grooming" %}
-{% set title="Pet Grooming" %}{% set eyebrow="Grooming studio" %}{% set lead="Gentle bathing, coat care and hygiene delivered by attentive professionals." %}{% set link=url_for('main.grooming_bookings') %}
+{% set title="Pet Grooming" %}{% set eyebrow="Grooming studio" %}{% set lead="Gentle bathing, coat care and hygiene delivered by attentive professionals." %}{% set link=url_for('main.grooming_bookings') %}{% set hero_image="images/features/grooming-session.jpg" %}
 {% else %}
-{% set title="Pet Boarding" %}{% set eyebrow="Safe overnight stays" %}{% set lead="Clean suites, routine updates and supervised daily care while you are away." %}{% set link=url_for('main.boarding_reservations') %}
+{% set title="Pet Boarding" %}{% set eyebrow="Safe overnight stays" %}{% set lead="Clean suites, routine updates and supervised daily care while you are away." %}{% set link=url_for('main.boarding_reservations') %}{% set hero_image="images/features/seasonal-safety.jpg" %}
 {% endif %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container"><span class="section-tag">{{ eyebrow }}</span><h1>{{ title }}</h1><p>{{ lead }}</p><a class="btn btn-accent" href="{{ link }}">{% if service == 'clinic' %}Book an appointment{% elif service == 'grooming' %}Schedule grooming{% else %}Reserve a stay{% endif %}</a></div></section>
+<section class="page-hero"><div class="container service-page-hero"><div><span class="section-tag">{{ eyebrow }}</span><h1>{{ title }}</h1><p>{{ lead }}</p><a class="btn btn-accent" href="{{ link }}">{% if service == 'clinic' %}Book an appointment{% elif service == 'grooming' %}Schedule grooming{% else %}Reserve a stay{% endif %}</a></div><img src="{{ url_for('static', filename=hero_image) }}" alt="{{ title }} for your pet" fetchpriority="high"></div></section>
 <section class="section"><div class="container">
 <form class="filter-bar" method="get">
   <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Search {% if service == 'clinic' %}services{% elif service == 'grooming' %}packages{% else %}facilities{% endif %}"></label>

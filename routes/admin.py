@@ -1,7 +1,6 @@
 """Administrator authentication and management routes."""
 
 import math
-import os
 import re
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -9,9 +8,8 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 import click
-from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
 
 from database.business import (
     available_doctor_slots,
@@ -21,6 +19,7 @@ from database.business import (
     valid_time,
 )
 from database.db import get_db
+from services.images import save_uploaded_image as save_image
 
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -33,44 +32,13 @@ ORDER_STATUSES = {
     "Completed", "Cancelled",
 }
 
-# Image upload configuration
-ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
-MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 MB
-UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "static", "uploads", "products")
-
-def allowed_image_file(filename):
-    """Check if the file extension is allowed."""
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_IMAGE_EXTENSIONS
-
-def ensure_upload_folder():
-    """Ensure the upload folder exists."""
-    os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
 def save_uploaded_image(file):
-    """
-    Save an uploaded image file with a secure filename.
-    Returns the relative URL path or None if invalid.
-    """
-    if not file or not file.filename:
+    if not current_app.config.get("UPLOADS_ENABLED", True):
         return None
-    if not allowed_image_file(file.filename):
-        return None
-    # Check file size
-    file.seek(0, 2)  # Seek to end
-    size = file.tell()
-    file.seek(0)  # Seek back to start
-    if size > MAX_IMAGE_SIZE:
-        return None
-    ensure_upload_folder()
-    # Generate secure filename with timestamp to avoid collisions
-    filename = secure_filename(file.filename)
-    name, ext = os.path.splitext(filename)
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    secure_name = f"{name}_{timestamp}{ext}"
-    filepath = os.path.join(UPLOAD_FOLDER, secure_name)
-    file.save(filepath)
-    # Return relative URL path
-    return f"/static/uploads/products/{secure_name}"
+    filename = save_image(
+        file, current_app.config["PRODUCT_UPLOAD_FOLDER"]
+    )
+    return f"/static/uploads/products/{filename}" if filename else None
 
 
 def admin_csrf_token():
@@ -1260,13 +1228,23 @@ def products():
             ).fetchone()
 
             # Handle image upload
-            uploaded_image = save_uploaded_image(request.files.get("image_upload"))
-            if uploaded_image:
+            image_file = request.files.get("image_upload")
+            has_image_upload = bool(image_file and image_file.filename)
+            uploaded_image = save_uploaded_image(image_file)
+            invalid_image_upload = has_image_upload and uploaded_image is None
+            if invalid_image_upload:
+                image_url = None
+            elif uploaded_image:
                 image_url = uploaded_image
             else:
                 image_url = _image_reference(request.form.get("image_url"))
 
-            if (
+            if invalid_image_upload:
+                if current_app.config.get("UPLOADS_ENABLED", True):
+                    flash("Upload a supported image file under 5 MB.", "error")
+                else:
+                    flash("Image uploads are disabled on Vercel until durable storage is configured.", "error")
+            elif (
                 not name or len(name) > 150 or not category or price is None
                 or stock is None or threshold is None or image_url is None
             ):

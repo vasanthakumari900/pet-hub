@@ -6,14 +6,19 @@
 <div class="medical-note"><strong>Educational information only:</strong> this content does not replace professional veterinary diagnosis or treatment.</div>
 <form class="filter-bar" method="get">
   <label class="search-field"><span>Search tips</span><input name="q" value="{{ query }}" placeholder="Food, grooming, hygiene"></label>
-  <label><span>Category</span><select name="category"><option value="">All topics</option>{% for item in ["feeding","grooming","hygiene","exercise","vaccination","wellness"] %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item|title }}</option>{% endfor %}</select></label>
+  <label><span>Category</span><select name="category"><option value="">All topics</option>{% for item in categories %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item|replace("-", " ")|title }}</option>{% endfor %}</select></label>
   <label><span>Sort by</span><select name="sort">
     <option value="title" {% if sort == 'title' %}selected{% endif %}>Title (A–Z)</option>
     <option value="category" {% if sort == 'category' %}selected{% endif %}>Category</option>
   </select></label>
   <button class="btn btn-primary" type="submit">Find tips</button>
 </form>
-<div class="cards-grid three-cols">{% for tip in tips %}<article class="info-card"><span class="category-pill">{{ tip.category|title }}</span><h3>{{ tip.title }}</h3><p>{{ tip.text }}</p></article>{% else %}<div class="empty-state"><h3>No care tips found</h3><p>Try a broader search.</p></div>{% endfor %}</div>
+<div class="cards-grid three-cols editorial-grid">{% for tip in tips %}<article class="info-card editorial-card">
+  <img class="editorial-image" src="{{ url_for('static', filename=tip.image) }}" alt="" loading="lazy">
+  <div class="editorial-card-body"><span class="category-pill">{{ tip.category }}</span><h3>{{ tip.title }}</h3><p>{{ tip.summary }}</p>
+    <div class="editorial-meta"><span>{{ tip.minutes }} min read</span><a class="text-link" href="{{ url_for('main.care_article', slug=tip.slug) }}">Read article <span aria-hidden="true">→</span></a></div>
+  </div>
+</article>{% else %}<div class="empty-state"><h3>No care tips found</h3><p>Try a broader search.</p></div>{% endfor %}</div>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Care tips pages">
   {% if page > 1 %}
