@@ -8,8 +8,8 @@
     <div class="cart-items">
       {% for item in items %}
       <article class="cart-item">
-        <div class="product-art product-art-small">{% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ item.name }} photo coming soon">{% endif %}</div>
-        <div><h3>{{ item.name }}</h3><p>₹{{ "%.0f"|format(item.price) }} each · {{ item.stock }} in stock</p>{% if item.is_sample %}<p class="sample-note">Sample item</p>{% endif %}</div>
+        <div class="product-art product-art-small">{% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}">{% else %}<span class="product-noimage">No photo</span>{% endif %}</div>
+        <div><h3>{{ item.name }}</h3><p>{{ currency_symbol }}{{ "%.2f"|format(effective_price(item)) }} each{% if item.discount_percent %} <span class="price-old">{{ currency_symbol }}{{ "%.2f"|format(item.price) }}</span>{% endif %} · {{ item.stock }} in stock</p>{% if item.is_sample %}<p class="sample-note">Sample item</p>{% endif %}</div>
         <form class="quantity-control" method="post" action="{{ url_for('main.update_cart') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ item.id }}">
           <button name="action" value="decrease" type="submit" aria-label="Decrease quantity">−</button>
@@ -29,7 +29,7 @@
         <label><input type="radio" name="payment_method" value="Pay at Shop/Clinic"> Pay at Shop/Clinic (pickup)</label>
       </fieldset>
       <label id="delivery-address-label">Delivery address<textarea id="delivery-address" name="delivery_address" required minlength="10" rows="4"></textarea></label>
-      <div class="cart-total"><span>Total</span><strong>₹{{ "%.0f"|format(total) }}</strong></div>
+      <div class="cart-total"><span>Total</span><strong>{{ currency_symbol }}{{ "%.2f"|format(total) }}</strong></div>
       <button class="btn btn-primary btn-full" type="submit">Submit order request</button>
     </form>
   </div>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}PET HUB — Everything Your Pet Needs, All in One Place{% endblock %}
+{% block meta_description %}Discover trusted pet care, veterinary services, grooming, boarding and everyday essentials for your beloved companions at PET HUB.{% endblock %}
 
 {% block content %}
 <!-- Hero -->
@@ -30,7 +31,10 @@
         <div class="hero-visual">
             <div class="hero-photo-grid">
                 <figure class="hero-photo hero-photo-large">
-                    <img class="hero-illustration" src="{{ url_for('static', filename='images/breeds/dogs/golden-retriever.webp') }}" alt="Golden Retriever standing outdoors" fetchpriority="high" width="800" height="600">
+                    <picture>
+                        <source type="image/webp" srcset="{{ url_for('static', filename='images/hero/dog-cat-cuddling-640.webp') }} 640w, {{ url_for('static', filename='images/hero/dog-cat-cuddling-960.webp') }} 960w, {{ url_for('static', filename='images/hero/dog-cat-cuddling-1600.webp') }} 1600w" sizes="(max-width: 640px) 92vw, (max-width: 1024px) 48vw, 520px">
+                        <img class="hero-illustration" src="{{ url_for('static', filename='images/hero/dog-cat-cuddling-960.webp') }}" alt="A dog and a cat cuddling together in a pet bed" fetchpriority="high" width="960" height="720" decoding="async">
+                    </picture>
                 </figure>
                 <figure class="hero-photo hero-photo-small">
                     <img class="hero-illustration" src="{{ url_for('static', filename='images/breeds/cats/maine-coon.webp') }}" alt="Maine Coon cat portrait" width="800" height="600">
@@ -140,17 +144,18 @@
         <div class="section-header"><span class="section-tag">Shop picks</span><h2>Featured products</h2></div>
         <div class="cards-grid three-cols">
             {% for product in featured %}
+            {% set sell = effective_price(product) %}
             <article class="product-card">
                 <a href="{{ url_for('main.product_detail', product_id=product.id) }}">
                 <div class="product-art">
-                    {% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon" loading="lazy">{% endif %}
+                    {% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<span class="product-noimage">No product photo yet</span>{% endif %}
                 </div>
                 <span class="category-pill">{{ product.category_name or product.category }}</span>
                 <h3>{{ product.name }}</h3>
                 </a>
                 <p>{{ product.description }}</p>
                 {% if product.is_sample %}<p class="sample-note">Sample item — confirm real price and stock before ordering.</p>{% endif %}
-                <div class="product-meta"><strong>₹{{ "%.0f"|format(product.price) }}</strong></div>
+                <div class="product-meta"><strong>{{ currency_symbol }}{{ "%.2f"|format(sell) }}</strong>{% if product.discount_percent %}<span class="price-old">{{ currency_symbol }}{{ "%.2f"|format(product.price) }}</span><span class="sale-badge">{{ product.discount_percent }}% off</span>{% endif %}</div>
                 <a class="btn btn-primary btn-full" href="{{ url_for('main.product_detail', product_id=product.id) }}">View product</a>
             </article>
             {% endfor %}
@@ -188,7 +193,7 @@
         {% if clinic_services %}
         <div class="price-list">
             {% for service in clinic_services %}
-            <div class="price-row"><span><strong>{{ service.name }}</strong> — {{ service.description }}</span><strong>₹{{ "%.2f"|format(service.consultation_fee) }}</strong></div>
+            <div class="price-row"><span><strong>{{ service.name }}</strong> — {{ service.description }}</span><strong>{{ currency_symbol }}{{ "%.2f"|format(service.consultation_fee) }}</strong></div>
             {% endfor %}
         </div>
         {% endif %}
@@ -208,7 +213,7 @@
                     {% for item in grooming_services %}
                     <div class="media-row">
                         {% if item.photo_url %}<img src="{{ item.photo_url }}" alt="{{ item.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/features/grooming-session.webp') }}" alt="Grooming session" loading="lazy">{% endif %}
-                        <div><strong>{{ item.name }}</strong><span>{{ item.size_class }} · {{ item.duration_minutes }} min · ₹{{ "%.2f"|format(item.price) }}</span><p>{{ item.description }}</p></div>
+                        <div><strong>{{ item.name }}</strong><span>{{ item.size_class }} · {{ item.duration_minutes }} min · {{ currency_symbol }}{{ "%.2f"|format(item.price) }}</span><p>{{ item.description }}</p></div>
                     </div>
                     {% endfor %}
                 </div>
@@ -225,7 +230,7 @@
                     {% for item in facilities %}
                     <div class="media-row">
                         {% if item.photo_url %}<img src="{{ item.photo_url }}" alt="{{ item.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/features/clean-home.webp') }}" alt="Boarding facility placeholder" loading="lazy">{% endif %}
-                        <div><strong>{{ item.name }}</strong><span>{{ item.accommodation_type }} · ₹{{ "%.2f"|format(item.daily_rate) }} / night · capacity {{ item.capacity }}</span><p>{{ item.description }}</p></div>
+                        <div><strong>{{ item.name }}</strong><span>{{ item.accommodation_type }} · {{ currency_symbol }}{{ "%.2f"|format(item.daily_rate) }} / night · capacity {{ item.capacity }}</span><p>{{ item.description }}</p></div>
                     </div>
                     {% endfor %}
                 </div>

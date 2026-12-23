@@ -3,8 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="PET HUB — veterinary care, grooming, boarding, pet profiles, breed guides and everyday pet essentials.">
     <title>{% block title %}PET HUB — Complete Pet Care &amp; Shop{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}PET HUB offers pet-care guides, breed profiles, veterinary clinic appointments, grooming, boarding and a pet shop.{% endblock %}">
+    {% block meta_robots %}<meta name="robots" content="index,follow">{% endblock %}
+    <link rel="canonical" href="{% block canonical %}{{ request.base_url }}{% endblock %}">
+    <meta property="og:site_name" content="PET HUB">
+    <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+    <meta property="og:title" content="{{ self.title() }}">
+    <meta property="og:description" content="{{ self.meta_description() }}">
+    <meta property="og:url" content="{{ self.canonical() }}">
+    {% block og_image %}{% endblock %}
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ self.title() }}">
+    <meta name="twitter:description" content="{{ self.meta_description() }}">
     <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,7 +23,11 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/platform.css') }}">
     <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+    {% if analytics_site_id %}
+    <script defer data-domain="{{ analytics_site_id }}" src="https://plausible.io/js/script.js"></script>
+    {% endif %}
     {% block extra_css %}{% endblock %}
+    {% block structured_data %}{% endblock %}
 </head>
 <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -30,6 +45,9 @@
     <header class="site-header" id="site-header" role="banner">
         <div class="container nav-wrapper">
             <a href="{{ url_for('main.home') }}" class="brand-logo" aria-label="PET HUB Home">
+                {% if business_settings and business_settings.logo_url %}
+                <img class="brand-logo-image" src="{{ business_settings.logo_url }}" alt="" width="40" height="40">
+                {% else %}
                 <span class="brand-icon" aria-hidden="true">
                     <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
                         <path d="M12 13.5C9.5 13.5 7 15.6 7 18.2C7 19.8 8.2 21 9.8 21C10.7 21 11.4 20.6 12 20.6C12.6 20.6 13.3 21 14.2 21C15.8 21 17 19.8 17 18.2C17 15.6 14.5 13.5 12 13.5Z"/>
@@ -39,6 +57,7 @@
                         <circle cx="17.5" cy="10.5" r="2.1"/>
                     </svg>
                 </span>
+                {% endif %}
                 <span class="brand-text">PET <span>HUB</span></span>
             </a>
 
@@ -51,13 +70,48 @@
             <nav class="main-nav" id="main-nav" aria-label="Primary Navigation">
                 <ul class="nav-list" role="list">
                     <li><a href="{{ url_for('main.home') }}" class="nav-link">Home</a></li>
-                    <li><a href="{{ url_for('main.find_a_pet') }}" class="nav-link">Find a Pet</a></li>
-                    <li><a href="{{ url_for('main.pet_information') }}" class="nav-link">Pet Breeds</a></li>
-                    <li><a href="{{ url_for('main.care_tips') }}" class="nav-link">Pet Care</a></li>
-                    <li><a href="{{ url_for('main.clinic') }}" class="nav-link">Clinic</a></li>
-                    <li><a href="{{ url_for('main.grooming') }}" class="nav-link">Grooming</a></li>
-                    <li><a href="{{ url_for('main.boarding') }}" class="nav-link">Boarding</a></li>
-                    <li><a href="{{ url_for('main.shop') }}" class="nav-link">Shop</a></li>
+                    <li class="nav-dropdown">
+                        <button class="nav-drop-btn nav-link" type="button" aria-expanded="false" aria-haspopup="true">Discover <span aria-hidden="true">▾</span></button>
+                        <ul class="nav-dropdown-menu" role="list">
+                            <li><a href="{{ url_for('main.find_a_pet') }}">Breed Finder</a></li>
+                            <li><a href="{{ url_for('main.pet_information', category='dogs') }}">Dog Breeds</a></li>
+                            <li><a href="{{ url_for('main.pet_information', category='cats') }}">Cat Breeds</a></li>
+                            <li><a href="{{ url_for('main.compare_breeds') }}">Breed Comparison</a></li>
+                        </ul>
+                    </li>
+                    <li class="nav-dropdown">
+                        <button class="nav-drop-btn nav-link" type="button" aria-expanded="false" aria-haspopup="true">Pet Services <span aria-hidden="true">▾</span></button>
+                        <ul class="nav-dropdown-menu" role="list">
+                            <li><a href="{{ url_for('main.clinic') }}">Veterinary Clinic</a></li>
+                            <li><a href="{{ url_for('main.grooming') }}">Grooming</a></li>
+                            <li><a href="{{ url_for('main.boarding') }}">Boarding</a></li>
+                        </ul>
+                    </li>
+                    <li><a href="{{ url_for('main.shop') }}" class="nav-link">Pet Shop</a></li>
+                    <li class="nav-dropdown">
+                        <button class="nav-drop-btn nav-link" type="button" aria-expanded="false" aria-haspopup="true">Pet Care <span aria-hidden="true">▾</span></button>
+                        <ul class="nav-dropdown-menu" role="list">
+                            <li><a href="{{ url_for('main.care_tips') }}">Care Guides</a></li>
+                            <li><a href="{{ url_for('main.care_tips', category='nutrition') }}">Nutrition</a></li>
+                            <li><a href="{{ url_for('main.care_tips', category='training') }}">Training</a></li>
+                            <li><a href="{{ url_for('main.care_tips', category='hygiene') }}">Health and Hygiene</a></li>
+                        </ul>
+                    </li>
+                    <li class="nav-dropdown">
+                        <button class="nav-drop-btn nav-link" type="button" aria-expanded="false" aria-haspopup="true">Account <span aria-hidden="true">▾</span></button>
+                        <ul class="nav-dropdown-menu" role="list">
+                            {% if current_user %}
+                            <li><a href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
+                            <li><a href="{{ url_for('main.pets') }}">My Pets</a></li>
+                            <li><a href="{{ url_for('main.order_history') }}">My Orders</a></li>
+                            <li><a href="{{ url_for('main.wishlist') }}">Wishlist</a></li>
+                            <li><a href="{{ url_for('main.pet_health') }}">Health Records</a></li>
+                            {% else %}
+                            <li><a href="{{ url_for('main.login') }}">Login</a></li>
+                            <li><a href="{{ url_for('main.register') }}">Register</a></li>
+                            {% endif %}
+                        </ul>
+                    </li>
                     <li><a href="{{ url_for('main.about') }}" class="nav-link">About</a></li>
                     <li><a href="{{ url_for('main.contact') }}" class="nav-link">Contact</a></li>
                 </ul>
@@ -97,6 +151,9 @@
         <div class="container footer-grid">
             <div class="footer-brand">
                 <a href="{{ url_for('main.home') }}" class="brand-logo brand-logo-light" aria-label="PET HUB Home">
+                    {% if business_settings and business_settings.logo_url %}
+                    <img class="brand-logo-image" src="{{ business_settings.logo_url }}" alt="" width="40" height="40">
+                    {% else %}
                     <span class="brand-icon" aria-hidden="true">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
                             <path d="M12 13.5C9.5 13.5 7 15.6 7 18.2C7 19.8 8.2 21 9.8 21C10.7 21 11.4 20.6 12 20.6C12.6 20.6 13.3 21 14.2 21C15.8 21 17 19.8 17 18.2C17 15.6 14.5 13.5 12 13.5Z"/>
@@ -106,11 +163,12 @@
                             <circle cx="17.5" cy="10.5" r="2.1"/>
                         </svg>
                     </span>
+                    {% endif %}
                     <span class="brand-text">{{ business_settings.business_name if business_settings else 'PET HUB' }}</span>
                 </a>
-                <p class="footer-description">
-                    {{ business_settings.business_description if business_settings and business_settings.business_description else 'A complete pet-care platform for veterinary appointments, grooming, boarding, health records and everyday essentials.' }}
-                </p>
+                {% if business_settings and business_settings.business_description %}
+                <p class="footer-description">{{ business_settings.business_description }}</p>
+                {% endif %}
                 {% if business_settings and (business_settings.facebook_url or business_settings.instagram_url) %}
                 <div class="footer-social">
                     {% if business_settings.facebook_url %}<a href="{{ business_settings.facebook_url }}" rel="noopener noreferrer" target="_blank">Facebook</a>{% endif %}
@@ -122,7 +180,7 @@
             <div class="footer-col">
                 <h3>Explore</h3>
                 <ul class="footer-links" role="list">
-                    <li><a href="{{ url_for('main.find_a_pet') }}">Find a Pet</a></li>
+                    <li><a href="{{ url_for('main.find_a_pet') }}">Breed Finder</a></li>
                     <li><a href="{{ url_for('main.pet_information') }}">Pet Breeds</a></li>
                     <li><a href="{{ url_for('main.care_tips') }}">Pet Care Guides</a></li>
                     <li><a href="{{ url_for('main.reviews') }}">Customer Reviews</a></li>
@@ -149,9 +207,6 @@
                     {% if business_settings and business_settings.business_email %}<li>Email: {{ business_settings.business_email }}</li>{% endif %}
                     {% if business_settings and (business_settings.working_days or business_settings.opening_hours or business_settings.closing_hours) %}
                     <li>Hours: {{ business_settings.working_days or '' }} {% if business_settings.opening_hours and business_settings.closing_hours %}{{ business_settings.opening_hours }} - {{ business_settings.closing_hours }}{% endif %}</li>
-                    {% endif %}
-                    {% if not business_settings or not (business_settings.business_address or business_settings.contact_phone or business_settings.business_email) %}
-                    <li>Business contact details will appear when configured by the administrator.</li>
                     {% endif %}
                     <li><a href="{{ url_for('main.privacy_policy') }}">Privacy Policy</a></li>
                     <li><a href="{{ url_for('main.terms') }}">Terms &amp; Conditions</a></li>

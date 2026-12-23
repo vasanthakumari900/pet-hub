@@ -57,6 +57,38 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
+    // Accessible dropdown navigation
+    const dropdowns = Array.from(document.querySelectorAll(".nav-dropdown"));
+    const closeDropdowns = (except) => {
+        dropdowns.forEach((dropdown) => {
+            if (dropdown === except) return;
+            dropdown.classList.remove("open");
+            const button = dropdown.querySelector(".nav-drop-btn");
+            if (button) button.setAttribute("aria-expanded", "false");
+        });
+    };
+    dropdowns.forEach((dropdown) => {
+        const button = dropdown.querySelector(".nav-drop-btn");
+        if (!button) return;
+        button.addEventListener("click", (event) => {
+            event.preventDefault();
+            const willOpen = !dropdown.classList.contains("open");
+            closeDropdowns(dropdown);
+            dropdown.classList.toggle("open", willOpen);
+            button.setAttribute("aria-expanded", String(willOpen));
+        });
+        dropdown.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                dropdown.classList.remove("open");
+                button.setAttribute("aria-expanded", "false");
+                button.focus();
+            }
+        });
+    });
+    document.addEventListener("click", (event) => {
+        if (!event.target.closest(".nav-dropdown")) closeDropdowns(null);
+    });
+
     // Send the vaccination form to the selected pet's URL
     const vaccinationForm = document.getElementById("vaccination-form");
     if (vaccinationForm && vaccinationForm.dataset.vaccinationAction) {

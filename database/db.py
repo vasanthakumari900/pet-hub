@@ -263,6 +263,7 @@ def init_db(db_path=None, database_url=None):
                 full_name TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
                 is_active INTEGER NOT NULL DEFAULT 1,
+                session_version INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -561,10 +562,41 @@ def init_db(db_path=None, database_url=None):
                 FOREIGN KEY (provider_id) REFERENCES grooming_providers(id) ON DELETE CASCADE,
                 UNIQUE (provider_id, weekday, opens_at, closes_at)
             );
+
+            CREATE TABLE IF NOT EXISTS product_images (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER NOT NULL,
+                image_url TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS reminder_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reminder_type TEXT NOT NULL,
+                ref_id INTEGER NOT NULL,
+                due_date TEXT NOT NULL,
+                channel TEXT NOT NULL DEFAULT 'in_app',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS email_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                purpose TEXT NOT NULL DEFAULT 'general',
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
 
         additive_columns = {
+            "admins": {
+                "session_version": "INTEGER NOT NULL DEFAULT 0",
+            },
+            "reviews": {
+                "target_type": "TEXT NOT NULL DEFAULT 'general'",
+                "target_id": "INTEGER",
+            },
             "appointments": {
                 "doctor_id": "INTEGER REFERENCES doctors(id) ON DELETE SET NULL",
                 "clinic_service_id": "INTEGER REFERENCES clinic_services(id) ON DELETE SET NULL",
@@ -594,6 +626,8 @@ def init_db(db_path=None, database_url=None):
                 "brand": "TEXT NOT NULL DEFAULT ''",
                 "specifications": "TEXT NOT NULL DEFAULT ''",
                 "is_sample": "INTEGER NOT NULL DEFAULT 0",
+                "sku": "TEXT NOT NULL DEFAULT ''",
+                "discount_percent": "INTEGER NOT NULL DEFAULT 0",
             },
             "pets": {
                 "gender": "TEXT NOT NULL DEFAULT ''",
@@ -612,6 +646,7 @@ def init_db(db_path=None, database_url=None):
                 "payment_method": "TEXT NOT NULL DEFAULT 'Cash on Delivery'",
                 "payment_status": "TEXT NOT NULL DEFAULT 'Unpaid'",
                 "paid_at": "TEXT",
+                "cancel_reason": "TEXT NOT NULL DEFAULT ''",
                 "inventory_restocked": "INTEGER NOT NULL DEFAULT 0",
             },
             "order_items": {
@@ -634,6 +669,7 @@ def init_db(db_path=None, database_url=None):
             "boarding_facilities": {
                 "photo_url": "TEXT",
                 "vaccination_required": "INTEGER NOT NULL DEFAULT 0",
+                "required_vaccinations": "TEXT NOT NULL DEFAULT ''",
                 "checkin_time": "TEXT NOT NULL DEFAULT '14:00'",
                 "checkout_time": "TEXT NOT NULL DEFAULT '11:00'",
             },
@@ -644,6 +680,10 @@ def init_db(db_path=None, database_url=None):
             "business_settings": {
                 "facebook_url": "TEXT NOT NULL DEFAULT ''",
                 "instagram_url": "TEXT NOT NULL DEFAULT ''",
+                "currency": "TEXT NOT NULL DEFAULT 'INR'",
+                "time_zone": "TEXT NOT NULL DEFAULT 'UTC'",
+                "logo_url": "TEXT",
+                "service_policy": "TEXT",
             },
         }
         conn.execute(
@@ -653,7 +693,7 @@ def init_db(db_path=None, database_url=None):
         migration_two_applied = conn.execute(
             "SELECT 1 FROM schema_migrations WHERE version = 2"
         ).fetchone() is not None
-        for table, columns in ({} if migration_two_applied else additive_columns).items():
+        for table, columns in additive_columns.items():
             if is_postgres:
                 present = {
                     row["column_name"]
@@ -710,6 +750,13 @@ def init_db(db_path=None, database_url=None):
             CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
             CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
             CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_product_images_product ON product_images(product_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_reminder_log_unique
+                ON reminder_log(reminder_type, ref_id, due_date);
+            CREATE INDEX IF NOT EXISTS idx_email_log_created ON email_log(created_at);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_unique_target
+                ON reviews(user_id, target_type, COALESCE(target_id, 0))
+                WHERE status != 'Rejected' AND target_type != 'general';
             """
         )
 
@@ -767,6 +814,21 @@ def init_db(db_path=None, database_url=None):
             ON CONFLICT(version) DO NOTHING
             """
         )
+        conn.execute(
+            """
+            INSERT INTO schema_migrations (version, note)
+            VALUES (3, 'catalog, reminders, reviews and account updates')
+            ON CONFLICT(version) DO NOTHING
+            """
+        )
+
+        from database.content import SHOP_CATEGORIES
+
+        for name in SHOP_CATEGORIES:
+            conn.execute(
+                "INSERT INTO product_categories (name) VALUES (?) ON CONFLICT(name) DO NOTHING",
+                (name,),
+            )
 
         if conn.execute("SELECT COUNT(*) FROM clinic_services").fetchone()[0] == 0:
             conn.executemany(
@@ -790,22 +852,15 @@ def init_db(db_path=None, database_url=None):
             )
 
         if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
-            from database.content import SHOP_CATEGORIES
-
-            for name in SHOP_CATEGORIES:
-                conn.execute(
-                    "INSERT INTO product_categories (name) VALUES (?) ON CONFLICT(name) DO NOTHING",
-                    (name,),
-                )
             conn.executemany(
                 "INSERT INTO products (name, category, description, price, stock, is_featured, is_sample) VALUES (?, ?, ?, ?, ?, ?, 1)",
                 [
-                    ("Complete Adult Dog Food", "Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 899.00, 25, 1),
-                    ("Premium Cat Kibble", "Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 749.00, 20, 1),
+                    ("Complete Adult Dog Food", "Dog Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 899.00, 25, 1),
+                    ("Premium Cat Kibble", "Cat Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 749.00, 20, 1),
                     ("Natural Training Treats", "Treats", "Demonstration product. Confirm the real brand, price and stock before selling.", 299.00, 40, 1),
-                    ("Adjustable Comfort Collar", "Accessories", "Demonstration product. Confirm the real brand, price and stock before selling.", 349.00, 30, 1),
+                    ("Adjustable Comfort Collar", "Collars", "Demonstration product. Confirm the real brand, price and stock before selling.", 349.00, 30, 1),
                     ("Interactive Puzzle Toy", "Toys", "Demonstration product. Confirm the real brand, price and stock before selling.", 499.00, 18, 1),
-                    ("Cozy Washable Bed", "Accessories", "Demonstration product. Confirm the real brand, price and stock before selling.", 1299.00, 12, 1),
+                    ("Cozy Washable Bed", "Beds", "Demonstration product. Confirm the real brand, price and stock before selling.", 1299.00, 12, 1),
                 ],
             )
 

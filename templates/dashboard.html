@@ -65,7 +65,7 @@
       <article class="info-card">
         <h3>Recent orders</h3>
         {% if orders %}
-        <ul class="compact-list">{% for item in orders %}<li><a href="{{ url_for('main.order_detail', order_id=item.id) }}"><strong>Order #{{ item.id }}</strong></a><span>{{ item.created_at }} · {{ item.status }} · ₹{{ "%.2f"|format(item.total) }}</span></li>{% endfor %}</ul>
+        <ul class="compact-list">{% for item in orders %}<li><a href="{{ url_for('main.order_detail', order_id=item.id) }}"><strong>Order #{{ item.id }}</strong></a><span>{{ item.created_at }} · {{ item.status }} · {{ currency_symbol }}{{ "%.2f"|format(item.total) }}</span></li>{% endfor %}</ul>
         {% else %}<p class="muted">No orders yet.</p>{% endif %}
       </article>
       <article class="info-card">

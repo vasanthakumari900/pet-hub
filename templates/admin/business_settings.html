@@ -5,82 +5,48 @@
     <div>
         <span class="section-tag">Configuration</span>
         <h1>Business Settings</h1>
-        <p>Configure business information displayed across the website.</p>
+        <p>Configure business information displayed across the website. Leave unknown fields empty. Do not enter information you cannot verify.</p>
     </div>
 </div>
 
 <section class="admin-panel">
     <h2>Business Information</h2>
-    <form class="admin-form-grid" method="post">
+    <form class="admin-form-grid" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
 
-        <label>Business Name
-            <input name="business_name" value="{{ settings.business_name }}" required maxlength="150">
+        <label>Business Name<input name="business_name" value="{{ settings.business_name }}" required maxlength="150"></label>
+        <label>Business Email<input name="business_email" type="email" value="{{ settings.business_email or '' }}" maxlength="200"></label>
+        <label>Contact Phone<input name="contact_phone" value="{{ settings.contact_phone or '' }}" maxlength="50"></label>
+        <label>Working Days<input name="working_days" value="{{ settings.working_days or '' }}" maxlength="50" placeholder="e.g., Monday-Friday"></label>
+        <label>Opening Hours<input name="opening_hours" type="time" value="{{ settings.opening_hours or '' }}"></label>
+        <label>Closing Hours<input name="closing_hours" type="time" value="{{ settings.closing_hours or '' }}"></label>
+        <label>Currency<select name="currency">
+            {% for code, symbol in [("INR", "INR (₹)"), ("USD", "USD ($)"), ("EUR", "EUR (€)"), ("GBP", "GBP (£)"), ("AUD", "AUD (A$)"), ("CAD", "CAD (C$)")] %}
+            <option value="{{ code }}" {% if (settings.currency or 'INR') == code %}selected{% endif %}>{{ symbol }}</option>
+            {% endfor %}
+        </select></label>
+        <label>Time Zone<input name="time_zone" value="{{ settings.time_zone or 'UTC' }}" maxlength="64" placeholder="Asia/Kolkata or UTC"></label>
+        <label>Business Logo (PNG, JPEG, GIF or WebP, under 5 MB)
+            {% if settings.logo_url %}<img class="admin-table-thumb" src="{{ settings.logo_url }}" alt="Current business logo">{% endif %}
+            <input name="logo_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
         </label>
-
-        <label>Business Email
-            <input name="business_email" type="email" value="{{ settings.business_email or '' }}" maxlength="200">
-        </label>
-
-        <label>Contact Phone
-            <input name="contact_phone" value="{{ settings.contact_phone or '' }}" maxlength="50">
-        </label>
-
-        <label>Working Days
-            <input name="working_days" value="{{ settings.working_days or '' }}" maxlength="50" placeholder="e.g., Monday-Friday">
-        </label>
-
-        <label>Opening Hours
-            <input name="opening_hours" type="time" value="{{ settings.opening_hours or '' }}">
-        </label>
-
-        <label>Closing Hours
-            <input name="closing_hours" type="time" value="{{ settings.closing_hours or '' }}">
-        </label>
-
-        <label style="grid-column: 1 / -1;">Business Address
-            <textarea name="business_address" rows="3">{{ settings.business_address or '' }}</textarea>
-        </label>
-
-        <label style="grid-column: 1 / -1;">Business Description
-            <textarea name="business_description" rows="4">{{ settings.business_description or '' }}</textarea>
-        </label>
-
-        <label>Facebook URL (optional, https://)
-            <input name="facebook_url" type="url" value="{{ settings.facebook_url or '' }}" maxlength="200" placeholder="https://facebook.com/...">
-        </label>
-
-        <label>Instagram URL (optional, https://)
-            <input name="instagram_url" type="url" value="{{ settings.instagram_url or '' }}" maxlength="200" placeholder="https://instagram.com/...">
-        </label>
-
-        <button class="btn btn-primary" style="grid-column: 1 / -1;">Save Settings</button>
+        <label class="admin-field-full">Business Address<textarea name="business_address" rows="3">{{ settings.business_address or '' }}</textarea></label>
+        <label class="admin-field-full">Business Description<textarea name="business_description" rows="4">{{ settings.business_description or '' }}</textarea></label>
+        <label class="admin-field-full">Service Policy Notes (shown on the policies page)<textarea name="service_policy" rows="4" maxlength="5000">{{ settings.service_policy or '' }}</textarea></label>
+        <label>Facebook URL (optional, https://)<input name="facebook_url" type="url" value="{{ settings.facebook_url or '' }}" maxlength="200" placeholder="https://facebook.com/..."></label>
+        <label>Instagram URL (optional, https://)<input name="instagram_url" type="url" value="{{ settings.instagram_url or '' }}" maxlength="200" placeholder="https://instagram.com/..."></label>
+        <button class="btn btn-primary admin-field-full">Save Settings</button>
     </form>
 </section>
 
 <section class="admin-panel">
-    <h2>Preview</h2>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem;">
-        <div style="padding: 1rem; background: #fafafa; border-radius: 8px; border: 1px solid #e1e6e2;">
-            <strong>Footer Business Name:</strong>
-            <p>{{ settings.business_name }}</p>
-        </div>
-        <div style="padding: 1rem; background: #fafafa; border-radius: 8px; border: 1px solid #e1e6e2;">
-            <strong>Footer Address:</strong>
-            <p>{{ settings.business_address or '(not set)' }}</p>
-        </div>
-        <div style="padding: 1rem; background: #fafafa; border-radius: 8px; border: 1px solid #e1e6e2;">
-            <strong>Footer Phone:</strong>
-            <p>{{ settings.contact_phone or '(not set)' }}</p>
-        </div>
-        <div style="padding: 1rem; background: #fafafa; border-radius: 8px; border: 1px solid #e1e6e2;">
-            <strong>Footer Email:</strong>
-            <p>{{ settings.business_email or '(not set)' }}</p>
-        </div>
-        <div style="padding: 1rem; background: #fafafa; border-radius: 8px; border: 1px solid #e1e6e2;">
-            <strong>Footer Hours:</strong>
-            <p>{% if settings.working_days %}{{ settings.working_days }}{% else %}(not set){% endif %} {% if settings.opening_hours and settings.closing_hours %}{{ settings.opening_hours }} - {{ settings.closing_hours }}{% endif %}</p>
-        </div>
-    </div>
+    <h2>Footer preview</h2>
+    <p class="muted">Only configured fields appear in the footer. Empty fields are hidden.</p>
+    <ul class="compact-list">
+        <li><strong>{{ settings.business_name }}</strong><span>{{ settings.business_address or 'Address not set' }}</span></li>
+        {% if settings.contact_phone %}<li><strong>Phone</strong><span>{{ settings.contact_phone }}</span></li>{% endif %}
+        {% if settings.business_email %}<li><strong>Email</strong><span>{{ settings.business_email }}</span></li>{% endif %}
+        <li><strong>Hours</strong><span>{{ settings.working_days or 'Days not set' }} {{ settings.opening_hours or '' }}{% if settings.opening_hours and settings.closing_hours %} - {% endif %}{{ settings.closing_hours or '' }}</span></li>
+    </ul>
 </section>
 {% endblock %}

@@ -8,7 +8,7 @@
     {% for order in orders %}
     <article class="order-card">
       <div><h3>Order #{{ order.id }}</h3><p>{{ order.created_at }} · {{ order.payment_method }} · {{ order.status }}</p></div>
-      <strong>₹{{ "%.2f"|format(order.total) }}</strong>
+      <strong>{{ currency_symbol }}{{ "%.2f"|format(order.total) }}</strong>
       <a class="btn btn-outline btn-sm" href="{{ url_for('main.order_detail', order_id=order.id) }}">View details &amp; tracking</a>
     </article>
     {% endfor %}

@@ -9,7 +9,9 @@
         <label>Name<input name="name" required maxlength="150"></label>
         <label>Category<select name="category_id" required><option value="">Select</option>{% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}</select></label>
         <label>Brand<input name="brand" maxlength="120"></label>
+        <label>SKU<input name="sku" maxlength="60"></label>
         <label>Price<input name="price" type="number" min="0" step="0.01" required></label>
+        <label>Discount %<input name="discount_percent" type="number" min="0" max="90" value="0"></label>
         <label>Stock<input name="stock" type="number" min="0" required></label>
         <label>Low-stock threshold<input name="low_stock_threshold" type="number" min="0" value="5" required></label>
         <label>Upload Image<input name="image_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
@@ -46,8 +48,8 @@
     <td>{{ item.name }}<small>{{ "Featured · " if item.is_featured else "" }}{{ "Active" if item.is_active else "Inactive" }}{{ " · Sample" if item.is_sample else "" }}</small>
         {% if item.image_url %}<div style="margin-top:.5rem"><img src="{{ item.image_url }}" alt="{{ item.name }}" style="max-width:100px;max-height:100px;border-radius:4px;border:1px solid #e1e6e2;"></div>{% endif %}
     </td>
-    <td>{{ item.category_name or item.category }}</td>
-    <td>₹{{ "%.2f"|format(item.price) }}</td>
+    <td>{{ item.category_name or item.category }}{% if item.sku %}<small>SKU: {{ item.sku }}</small>{% endif %}</td>
+    <td>{{ currency_symbol }}{{ "%.2f"|format(effective_price(item)) }}{% if item.discount_percent %}<small>{{ item.discount_percent }}% off ({{ currency_symbol }}{{ "%.2f"|format(item.price) }})</small>{% endif %}</td>
     <td class="{% if item.stock <= item.low_stock_threshold %}admin-low-stock{% endif %}">{{ item.stock }} <small>threshold {{ item.low_stock_threshold }}</small></td>
     <td>
         <form method="post" class="admin-product-form" enctype="multipart/form-data">
@@ -55,7 +57,9 @@
             <label>Name<input name="name" value="{{ item.name }}" required maxlength="150"></label>
             <label>Category<select name="category_id">{% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
             <label>Brand<input name="brand" value="{{ item.brand or '' }}" maxlength="120"></label>
+            <label>SKU<input name="sku" value="{{ item.sku or '' }}" maxlength="60"></label>
             <label>Price<input name="price" type="number" min="0" step="0.01" value="{{ item.price }}" required></label>
+            <label>Discount %<input name="discount_percent" type="number" min="0" max="90" value="{{ item.discount_percent or 0 }}"></label>
             <label>Stock<input name="stock" type="number" min="0" value="{{ item.stock }}" required></label>
             <label>Threshold<input name="low_stock_threshold" type="number" min="0" value="{{ item.low_stock_threshold }}" required></label>
             <label>Upload Image<input name="image_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
@@ -69,6 +73,21 @@
         <form method="post">
             <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="product_id" value="{{ item.id }}">
             <button class="text-button">{{ "Deactivate" if item.is_active else "Reactivate" }}</button>
+        </form>
+        {% set gallery_items = product_images|selectattr('product_id', 'equalto', item.id)|list %}
+        {% if gallery_items %}
+        <div class="admin-gallery-list">
+            {% for image in gallery_items %}
+            <span class="admin-gallery-item"><img class="admin-table-thumb" src="{{ image.image_url }}" alt="{{ item.name }} gallery image {{ loop.index }}">
+                <form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="remove_image"><input type="hidden" name="product_id" value="{{ item.id }}"><input type="hidden" name="image_id" value="{{ image.id }}"><button class="text-button" type="submit">Remove</button></form>
+            </span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <form method="post" enctype="multipart/form-data" class="admin-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="add_image"><input type="hidden" name="product_id" value="{{ item.id }}">
+            <label>Add gallery photo<input name="gallery_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp" required></label>
+            <button class="btn btn-outline btn-sm" type="submit">Add photo</button>
         </form>
     </td>
 </tr>

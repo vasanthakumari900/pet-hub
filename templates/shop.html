@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Pet Shop | PET HUB{% endblock %}
+{% block meta_description %}Shop pet food, treats, toys, beds, collars, leashes, grooming and hygiene products at PET HUB.{% endblock %}
 {% block content %}
 <section class="page-hero"><div class="container"><span class="section-tag">Pet shop</span><h1>Everyday essentials for happy pets</h1><p>Browse by category and price, save items to your wishlist and submit an order request.</p></div></section>
 <section class="section"><div class="container">
@@ -7,8 +8,8 @@
 <form class="filter-bar" method="get" role="search" aria-label="Filter products">
   <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Search products or brands"></label>
   <label><span>Category</span><select name="category"><option value="">All categories</option>{% for item in categories %}<option value="{{ item.category }}" {% if category == item.category %}selected{% endif %}>{{ item.category }}</option>{% endfor %}</select></label>
-  <label><span>Min price (₹)</span><input name="min_price" type="number" min="0" step="1" value="{{ min_price }}"></label>
-  <label><span>Max price (₹)</span><input name="max_price" type="number" min="0" step="1" value="{{ max_price }}"></label>
+  <label><span>Min price ({{ currency_symbol }})</span><input name="min_price" type="number" min="0" step="1" value="{{ min_price }}"></label>
+  <label><span>Max price ({{ currency_symbol }})</span><input name="max_price" type="number" min="0" step="1" value="{{ max_price }}"></label>
   <label><span>Sort by</span><select name="sort">
     <option value="featured" {% if sort == 'featured' %}selected{% endif %}>Featured first</option>
     <option value="name_asc" {% if sort == 'name_asc' %}selected{% endif %}>Name (A–Z)</option>
@@ -21,16 +22,17 @@
 </form>
 <div class="cards-grid three-cols">
 {% for product in products %}
+{% set sell = effective_price(product) %}
 <article class="product-card">
   <a href="{{ url_for('main.product_detail', product_id=product.id) }}">
-    <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon" loading="lazy">{% endif %}</div>
+    <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<span class="product-noimage">No product photo yet</span>{% endif %}</div>
     <span class="category-pill">{{ product.category }}</span>
     <h3>{{ product.name }}</h3>
   </a>
   <p>{{ product.description }}</p>
   {% if product.brand %}<p class="muted">Brand: {{ product.brand }}</p>{% endif %}
   {% if product.is_sample %}<p class="sample-note">Sample item — confirm real price and stock before ordering.</p>{% endif %}
-  <div class="product-meta"><strong>₹{{ "%.0f"|format(product.price) }}</strong><span>{{ product.stock }} in stock</span></div>
+  <div class="product-meta"><strong>{{ currency_symbol }}{{ "%.2f"|format(sell) }}</strong>{% if product.discount_percent %}<span class="price-old">{{ currency_symbol }}{{ "%.2f"|format(product.price) }}</span><span class="sale-badge">{{ product.discount_percent }}% off</span>{% endif %}<span>{% if product.stock > 0 %}{{ product.stock }} in stock{% else %}<span class="out-of-stock">Out of stock</span>{% endif %}</span></div>
   {% if current_user %}
   <form method="post" action="{{ url_for('main.add_to_cart') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
@@ -39,7 +41,7 @@
   <form method="post" action="{{ url_for('main.toggle_wishlist') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
     <input type="hidden" name="next" value="{{ request.full_path }}">
-    <button class="btn btn-outline btn-full btn-sm" type="submit">Toggle wishlist</button>
+    <button class="btn btn-outline btn-full btn-sm" type="submit">{{ 'Remove from wishlist' if product.id in wishlist_ids else 'Add to wishlist' }}</button>
   </form>
   {% else %}
   <a class="btn btn-outline btn-full" href="{{ url_for('main.login') }}">Log in to buy</a>

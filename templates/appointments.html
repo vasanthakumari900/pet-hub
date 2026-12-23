@@ -12,7 +12,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="form-grid">
           <label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label>
-          <label>Clinic service<select name="clinic_service_id" required><option value="">Select a service</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — ₹{{ "%.2f"|format(item.consultation_fee) }}</option>{% endfor %}</select></label>
+          <label>Clinic service<select name="clinic_service_id" required><option value="">Select a service</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — {{ currency_symbol }}{{ "%.2f"|format(item.consultation_fee) }}</option>{% endfor %}</select></label>
           <label>Doctor<select id="doctor-select" name="doctor_id" required><option value="">Select a doctor</option>{% for doctor in doctors %}<option value="{{ doctor.id }}">{{ doctor.full_name }} · {{ doctor.specialty }}</option>{% endfor %}</select></label>
           <label>Date<input id="appointment-date" name="appointment_date" type="date" required></label>
           <label>Available time<select id="appointment-time" name="appointment_time" required disabled><option value="">Choose doctor and date first</option></select></label>
@@ -35,6 +35,8 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button class="text-button" type="submit">Cancel appointment</button>
             </form>
+            {% elif item.status == "Completed" %}
+            <a class="text-link" href="{{ url_for('main.reviews', target_type='clinic', target_id=item.id) }}">Write a review</a>
             {% endif %}
           </li>
           {% endfor %}

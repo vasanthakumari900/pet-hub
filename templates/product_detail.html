@@ -1,24 +1,67 @@
 {% extends "base.html" %}
-{% block title %}{{ product.name }} | Pet Shop{% endblock %}
+{% block title %}{{ product.name }} | PET HUB Pet Shop{% endblock %}
+{% block meta_description %}{{ product.description[:150] }}{% endblock %}
+{% block og_type %}product{% endblock %}
+{% block og_image %}{% if product.image_url %}<meta property="og:image" content="{{ product.image_url }}">{% endif %}{% endblock %}
+{% block structured_data %}
+<script type="application/ld+json" nonce="{{ csp_nonce }}">
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": {{ product.name|tojson }},
+  "description": {{ (product.description or "")|tojson }},
+  "sku": {{ (product.sku or "")|tojson }},
+  "brand": {"@type": "Brand", "name": {{ (product.brand or "Unbranded")|tojson }}},
+  "offers": {
+    "@type": "Offer",
+    "price": {{ "%.2f"|format(effective_price(product)) }},
+    "priceCurrency": {{ (business_settings.currency if business_settings else "INR")|tojson }},
+    "availability": {{ ("https://schema.org/InStock" if product.stock > 0 else "https://schema.org/OutOfStock")|tojson }}
+  }
+}
+</script>
+{% endblock %}
 {% block content %}
+{% set sell = effective_price(product) %}
 <section class="page-hero"><div class="container"><span class="section-tag">{{ product.category }}</span><h1>{{ product.name }}</h1><p>{{ product.description }}</p></div></section>
-<section class="section"><div class="container product-detail-layout">
-  <div class="product-art product-detail-art">
-    {% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon">{% endif %}
+<section class="section"><div class="container">
+<div class="product-detail-layout">
+  <div>
+    {% set main_image = product.image_url or (gallery[0].image_url if gallery else '') %}
+    <div class="product-art product-detail-art">
+      {% if main_image %}<img id="product-main-image" src="{{ main_image }}" alt="{{ product.name }}">{% else %}<div class="product-noimage">No product photo yet</div>{% endif %}
+    </div>
+    {% if main_image %}
+    <div class="product-gallery-thumbs" aria-label="Product image gallery">
+      <button type="button" class="active" data-image="{{ main_image }}" aria-label="Show photo 1"><img src="{{ main_image }}" alt="{{ product.name }} photo 1"></button>
+      {% for image in gallery %}
+      {% if image.image_url != main_image %}
+      <button type="button" data-image="{{ image.image_url }}" aria-label="Show photo {{ loop.index + 1 }}"><img src="{{ image.image_url }}" alt="{{ product.name }} photo {{ loop.index + 1 }}"></button>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
   <div class="product-detail-copy">
     <h2>{{ product.name }}</h2>
     {% if product.brand %}<p><strong>Brand:</strong> {{ product.brand }}</p>{% endif %}
+    {% if product.sku %}<p class="muted">SKU: {{ product.sku }}</p>{% endif %}
     <p>{{ product.description }}</p>
     {% if product.specifications %}<h3>Specifications</h3><p>{{ product.specifications }}</p>{% endif %}
     {% if product.is_sample %}<div class="medical-note">This is a sample catalog entry. The administrator must confirm the real brand, price, photograph and stock before it represents a real product.</div>{% endif %}
-    <p class="product-detail-price">₹{{ "%.2f"|format(product.price) }}</p>
-    <p>{% if product.stock > 0 %}{{ product.stock }} available{% else %}Out of stock{% endif %}</p>
+    <p class="product-detail-price">{{ currency_symbol }}{{ "%.2f"|format(sell) }}{% if product.discount_percent %}<span class="price-old">{{ currency_symbol }}{{ "%.2f"|format(product.price) }}</span><span class="sale-badge">{{ product.discount_percent }}% off</span>{% endif %}</p>
+    <p>{% if product.stock > 0 %}{{ product.stock }} available{% else %}<span class="out-of-stock">Out of stock</span>{% endif %}</p>
     {% if current_user %}
-    <form method="post" action="{{ url_for('main.add_to_cart') }}">
+    {% if product.stock > 0 %}
+    <form method="post" action="{{ url_for('main.add_to_cart') }}" class="product-buy-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
-      <button class="btn btn-primary" type="submit" {% if product.stock < 1 %}disabled{% endif %}>Add to cart</button>
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <label>Quantity<input type="number" name="quantity" value="1" min="1" max="{{ product.stock }}" required></label>
+      <button class="btn btn-primary" type="submit">Add to cart</button>
     </form>
+    {% else %}
+    <p><button class="btn btn-primary" type="button" disabled>Out of stock</button></p>
+    {% endif %}
     <form method="post" action="{{ url_for('main.toggle_wishlist') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
       <input type="hidden" name="next" value="{{ request.path }}">
@@ -29,5 +72,40 @@
     {% endif %}
     <p><a class="text-link" href="{{ url_for('main.shop') }}">← Back to shop</a></p>
   </div>
+</div>
+{% if related %}
+<section class="related-products">
+  <h2>Related products</h2>
+  <div class="cards-grid three-cols">
+    {% for item in related %}
+    <article class="product-card">
+      <a href="{{ url_for('main.product_detail', product_id=item.id) }}">
+        <div class="product-art">{% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy">{% else %}<span class="product-noimage">No product photo yet</span>{% endif %}</div>
+        <span class="category-pill">{{ item.category }}</span>
+        <h3>{{ item.name }}</h3>
+      </a>
+      <div class="product-meta"><strong>{{ currency_symbol }}{{ "%.2f"|format(effective_price(item)) }}</strong></div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 </div></section>
+{% endblock %}
+{% block extra_js %}
+{% if product.image_url or gallery %}
+<script nonce="{{ csp_nonce }}">
+document.addEventListener("DOMContentLoaded", () => {
+  const main = document.getElementById("product-main-image");
+  if (!main) return;
+  document.querySelectorAll(".product-gallery-thumbs button").forEach((button) => {
+    button.addEventListener("click", () => {
+      main.src = button.dataset.image;
+      document.querySelectorAll(".product-gallery-thumbs button").forEach((other) => other.classList.remove("active"));
+      button.classList.add("active");
+    });
+  });
+});
+</script>
+{% endif %}
 {% endblock %}

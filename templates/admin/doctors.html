@@ -13,7 +13,7 @@
     <button class="btn btn-primary" type="submit">Apply</button>
 </form>
 <section class="admin-panel"><h2>Add doctor</h2>
-<form class="admin-form-grid" method="post">
+<form class="admin-form-grid" method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor">
     <label>Full name<input name="full_name" required maxlength="120"></label>
     <label>Email<input name="email" type="email" required maxlength="200"></label>
@@ -24,13 +24,14 @@
     <label>Clinic name<input name="clinic_name" maxlength="160"></label>
     <label>Clinic address<input name="clinic_address" maxlength="300"></label>
     <label>Photo URL (https:// or /static/images/)<input name="photo_url" maxlength="500"></label>
+    <label>Or upload photo (PNG, JPEG, GIF or WebP, under 5 MB)<input type="file" name="photo_upload" accept="image/png,image/jpeg,image/gif,image/webp"></label>
     <button class="btn btn-primary">Add doctor</button>
 </form>
 </section>
 <section class="admin-panel"><h2>Doctor records</h2>
 {% for doctor in doctors %}
 <article class="admin-record">
-    <form class="admin-form-grid" method="post">
+    <form class="admin-form-grid" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor"><input type="hidden" name="doctor_id" value="{{ doctor.id }}">
         <label>Name<input name="full_name" value="{{ doctor.full_name }}" required maxlength="120"></label>
         <label>Email<input name="email" type="email" value="{{ doctor.email }}" required maxlength="200"></label>
@@ -41,6 +42,7 @@
         <label>Clinic name<input name="clinic_name" value="{{ doctor.clinic_name or '' }}" maxlength="160"></label>
         <label>Clinic address<input name="clinic_address" value="{{ doctor.clinic_address or '' }}" maxlength="300"></label>
         <label>Photo URL<input name="photo_url" value="{{ doctor.photo_url or '' }}" maxlength="500"></label>
+    <label>Or upload photo (PNG, JPEG, GIF or WebP, under 5 MB)<input type="file" name="photo_upload" accept="image/png,image/jpeg,image/gif,image/webp"></label>
         <button class="btn btn-outline btn-sm">Save changes</button>
     </form>
     <form method="post" class="admin-action-form">

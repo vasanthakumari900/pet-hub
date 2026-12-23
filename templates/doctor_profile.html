@@ -27,7 +27,7 @@
   <aside class="info-card breed-aside">
     <span class="section-tag">Clinic services</span>
     <ul class="compact-list">
-      {% for service in services %}<li><strong>{{ service.name }}</strong><span>₹{{ "%.2f"|format(service.consultation_fee) }} · {{ service.description }}</span></li>{% endfor %}
+      {% for service in services %}<li><strong>{{ service.name }}</strong><span>{{ currency_symbol }}{{ "%.2f"|format(service.consultation_fee) }} · {{ service.description }}</span></li>{% endfor %}
     </ul>
   </aside>
 </div></section>

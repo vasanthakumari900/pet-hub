@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Service temporarily unavailable | PET HUB{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<section class="section error-page"><div class="container error-card">
+  <span class="section-tag">503</span>
+  <h1>The service is temporarily unavailable</h1>
+  <p>Please try again shortly. If you need help now, use the contact page.</p>
+  <div class="error-actions">
+    <a class="btn btn-primary" href="{{ url_for('main.home') }}">Try home</a>
+    <a class="btn btn-outline" href="{{ url_for('main.contact') }}">Contact support</a>
+  </div>
+</div></section>
+{% endblock %}

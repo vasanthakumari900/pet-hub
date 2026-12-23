@@ -148,6 +148,39 @@ def available_grooming_slots(db, provider_id, booking_day, duration_minutes, exc
     return sorted(slots)
 
 
+def split_vaccinations(value):
+    return [part.strip() for part in (value or "").split(",") if part.strip()]
+
+
+def pet_vaccination_status(db, pet_id, required_vaccinations, check_in_date, default_required=False):
+    """Check required vaccine records for a pet against a boarding check-in date."""
+    names = split_vaccinations(required_vaccinations)
+    if not names and default_required:
+        names = ["Rabies"]
+    if not names:
+        return {"required": [], "missing": [], "verified": True}
+    if not pet_id:
+        return {"required": names, "missing": names, "verified": False}
+    records = db.execute(
+        "SELECT vaccine_name, next_due_on FROM pet_vaccinations WHERE pet_id = ?",
+        (pet_id,),
+    ).fetchall()
+    missing = []
+    for required in names:
+        matched = False
+        for record in records:
+            record_name = (record["vaccine_name"] or "").lower()
+            wanted = required.lower()
+            if wanted in record_name or record_name in wanted:
+                due = record["next_due_on"]
+                if due and due >= check_in_date:
+                    matched = True
+                    break
+        if not matched:
+            missing.append(required)
+    return {"required": names, "missing": missing, "verified": not missing}
+
+
 def create_notification(db, user_id, title, message, link=None):
     """Insert an in-app notification without committing the transaction."""
     db.execute(

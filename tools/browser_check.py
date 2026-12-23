@@ -70,7 +70,24 @@ BASE = "http://127.0.0.1:5099"
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+def find_browser():
+    """Return an installed Chrome/Chromium path, or None to let Playwright pick."""
+    candidates = [
+        os.environ.get("CHROME_PATH"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+
+CHROME = find_browser()
 report = {"overflow": [], "console_errors": [], "page_errors": [], "checks": [], "screenshots": []}
 
 
@@ -103,7 +120,10 @@ PUBLIC = [
 ]
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=CHROME, headless=True, args=["--no-sandbox"])
+    launch_options = {"headless": True, "args": ["--no-sandbox"]}
+    if CHROME:
+        launch_options["executable_path"] = CHROME
+    browser = p.chromium.launch(**launch_options)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = context.new_page()
     attach(page)
@@ -118,11 +138,21 @@ with sync_playwright() as p:
         if width in {390, 1440}:
             page.goto(BASE + "/", wait_until="networkidle")
             shot(page, f"home-{width}")
-    # Mobile menu works
+    # Desktop dropdown navigation opens from the keyboard/click
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(BASE + "/", wait_until="networkidle")
+    drop_button = page.locator(".nav-drop-btn").first
+    drop_button.click()
+    check("desktop navigation dropdown opens", drop_button.get_attribute("aria-expanded") == "true")
+    shot(page, "home-dropdown-1440")
+    # Mobile menu and dropdown work
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(BASE + "/", wait_until="networkidle")
     page.click(".nav-toggle")
     check("mobile navigation opens", page.locator(".main-nav.open").count() == 1)
+    page.locator(".nav-drop-btn").first.click()
+    check("mobile navigation dropdown opens", page.locator(".nav-drop-btn").first.get_attribute("aria-expanded") == "true")
+    check("mobile dropdown does not overflow", page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1"))
     # Homepage images load
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(BASE + "/", wait_until="networkidle")
@@ -199,8 +229,25 @@ with sync_playwright() as p:
     check("checkout leads to order detail", "/orders/" in page.url, page.url)
     check("order detail shows product and timeline", product_name in page.content() and "Order status timeline" in page.content())
     shot(page, "order-detail-1440")
+    check("customer can start order cancellation", page.locator(".cancel-order-form button").count() == 1)
+    page.fill(".cancel-order-form textarea[name=\"reason\"]", "Browser check cancellation")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".cancel-order-form button").click()
+    page.wait_for_load_state("networkidle")
+    check("order cancellation updates detail page", "Cancelled" in page.content() and "Browser check cancellation" in page.content())
     page.goto(BASE + "/orders", wait_until="networkidle")
     shot(page, "orders-1440")
+
+    # General review submission
+    page.goto(BASE + "/reviews", wait_until="networkidle")
+    review_form = page.locator(".form-card form").last
+    review_form.locator('select[name="rating"]').select_option("5")
+    review_form.locator('input[name="title"]').fill("Browser check review")
+    review_form.locator('textarea[name="body"]').fill("Friendly service and a clear booking process.")
+    review_form.locator('button[type="submit"]').click()
+    page.wait_for_load_state("networkidle")
+    check("review submission shows pending status", "Pending" in page.content())
+    shot(page, "reviews-1440")
 
     # Grooming booking with live slot lookup
     page.goto(BASE + "/grooming-bookings", wait_until="networkidle")
@@ -243,7 +290,7 @@ with sync_playwright() as p:
     shot(admin_page, "admin-dashboard-1440")
     for path in ["/admin/", "/admin/reports", "/admin/messages", "/admin/reviews", "/admin/audit-log",
                  "/admin/products", "/admin/grooming-providers", "/admin/customers", "/admin/orders",
-                 "/admin/doctors", "/admin/boarding-facilities", "/admin/business-settings"]:
+                 "/admin/doctors", "/admin/boarding-facilities", "/admin/business-settings", "/admin/account"]:
         response = admin_page.goto(BASE + path, wait_until="networkidle")
         check(f"admin page {path} loads", response is not None and response.status == 200,
               response.status if response else "no response")
@@ -261,7 +308,15 @@ with sync_playwright() as p:
     admin_page.goto(BASE + "/admin/products", wait_until="networkidle")
     check("admin product form has brand and specifications fields",
           admin_page.locator('input[name="brand"]').count() >= 1 and admin_page.locator('textarea[name="specifications"], input[name="specifications"]').count() >= 1)
+    check("admin product form has SKU and discount fields",
+          admin_page.locator('input[name="sku"]').count() >= 1 and admin_page.locator('input[name="discount_percent"]').count() >= 1)
     shot(admin_page, "admin-products-1440")
+    admin_page.goto(BASE + "/admin/business-settings", wait_until="networkidle")
+    check("admin settings has currency and time zone fields",
+          admin_page.locator('select[name="currency"]').count() >= 1 and admin_page.locator('input[name="time_zone"]').count() >= 1)
+    shot(admin_page, "admin-settings-1440")
+    admin_page.goto(BASE + "/admin/reviews", wait_until="networkidle")
+    check("admin sees browser review", "Browser check review" in admin_page.content())
     browser.close()
 
 server.shutdown()

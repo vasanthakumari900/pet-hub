@@ -307,32 +307,65 @@ def test_boarding_vaccination_requirement_and_care_fields(app):
     admin_post(admin, "/admin/boarding-facilities", {
         "action": "save", "name": "Care suite", "accommodation_type": "Suite",
         "daily_rate": "900", "capacity": "2", "vaccination_required": "1",
+        "required_vaccinations": "Rabies",
         "checkin_time": "14:00", "checkout_time": "11:00",
     })
+    client = register(app, "board@example.test")
     with app.app_context():
         from database.db import get_db
-        facility_id = get_db().execute("SELECT id FROM boarding_facilities WHERE name = 'Care suite'").fetchone()["id"]
-    client = register(app, "board@example.test")
+        db = get_db()
+        facility_id = db.execute("SELECT id FROM boarding_facilities WHERE name = 'Care suite'").fetchone()["id"]
+        assert db.execute("SELECT required_vaccinations FROM boarding_facilities WHERE id = ?", (facility_id,)).fetchone()[0] == "Rabies"
+        user_id = db.execute("SELECT id FROM users WHERE email = 'board@example.test'").fetchone()["id"]
+        pet_id = db.execute(
+            "INSERT INTO pets (user_id, name, species, breed) VALUES (?, 'Rex', 'Dog', 'Beagle')",
+            (user_id,),
+        ).lastrowid
+        db.commit()
     start = date.today() + timedelta(days=3)
     end = start + timedelta(days=2)
     form = {
-        "facility_id": str(facility_id), "check_in": start.isoformat(), "check_out": end.isoformat(),
+        "facility_id": str(facility_id), "pet_id": str(pet_id),
+        "check_in": start.isoformat(), "check_out": end.isoformat(),
         "feeding_instructions": "Two meals a day", "emergency_contact_name": "Alex",
         "emergency_contact_phone": "9999999999",
     }
+    # A booking without a pet is rejected when records are required.
+    token = set_csrf(client)
+    client.post("/boarding-reservations", data=dict(form, pet_id="", csrf_token=token))
+    with app.app_context():
+        from database.db import get_db
+        assert get_db().execute("SELECT COUNT(*) FROM boarding_reservations WHERE facility_id = ?", (facility_id,)).fetchone()[0] == 0
+    # A pet with no vaccination record is accepted as Pending for admin review.
     token = set_csrf(client)
     client.post("/boarding-reservations", data=dict(form, csrf_token=token))
     with app.app_context():
         from database.db import get_db
-        assert get_db().execute("SELECT COUNT(*) FROM boarding_reservations WHERE facility_id = ?", (facility_id,)).fetchone()[0] == 0
-    token = set_csrf(client)
-    client.post("/boarding-reservations", data=dict(form, csrf_token=token, vaccination_confirmed="1"))
-    with app.app_context():
-        from database.db import get_db
         row = get_db().execute("SELECT * FROM boarding_reservations WHERE facility_id = ?", (facility_id,)).fetchone()
+        assert row["status"] == "Pending" and row["vaccination_confirmed"] == 0
         assert row["feeding_instructions"] == "Two meals a day"
         assert row["emergency_contact_phone"] == "9999999999"
-        assert row["vaccination_confirmed"] == 1
+        pet_id = row["pet_id"]
+        due = (start + timedelta(days=30)).isoformat()
+        get_db().execute(
+            "INSERT INTO pet_vaccinations (pet_id, vaccine_name, administered_on, next_due_on) VALUES (?, 'Rabies', ?, ?)",
+            (pet_id, date.today().isoformat(), due),
+        )
+        get_db().commit()
+    # With a valid record the booking is marked as vaccination verified.
+    token = set_csrf(client)
+    other_start = start + timedelta(days=10)
+    other_end = other_start + timedelta(days=2)
+    client.post("/boarding-reservations", data=dict(
+        form, csrf_token=token, check_in=other_start.isoformat(), check_out=other_end.isoformat(),
+    ))
+    with app.app_context():
+        from database.db import get_db
+        rows = get_db().execute(
+            "SELECT * FROM boarding_reservations WHERE facility_id = ? ORDER BY id", (facility_id,)
+        ).fetchall()
+        assert len(rows) == 2 and rows[1]["vaccination_confirmed"] == 1
+        assert rows[1]["status"] == "Pending"
 
 
 # --- Shop extras ---
@@ -496,4 +529,140 @@ def test_check_database_cli_and_product_placeholder(app):
     result = app.test_cli_runner().invoke(args=["check-database"])
     assert result.exit_code == 0
     assert "Database connection OK: SQLite" in result.output
-    assert "images/products/placeholder.svg" in app.test_client().get("/shop").get_data(as_text=True)
+    shop_html = app.test_client().get("/shop").get_data(as_text=True)
+    assert "No product photo yet" in shop_html
+    assert "placeholder.svg" not in shop_html
+
+
+# --- Final improvement phase tests ---
+
+def test_reminders_cron_auth_idempotency_and_notifications(app):
+    from database.db import get_db
+    app.config["CRON_SECRET"] = "test-cron-secret"
+    client = register(app, "remind@example.test")
+    with app.app_context():
+        db = get_db()
+        user_id = db.execute("SELECT id FROM users WHERE email = 'remind@example.test'").fetchone()["id"]
+        pet_id = db.execute(
+            "INSERT INTO pets (user_id, name, species, breed) VALUES (?, 'Remy', 'Dog', 'Beagle')",
+            (user_id,),
+        ).lastrowid
+        due = (date.today() + timedelta(days=2)).isoformat()
+        db.execute(
+            "INSERT INTO pet_vaccinations (pet_id, vaccine_name, administered_on, next_due_on) VALUES (?, 'Rabies', ?, ?)",
+            (pet_id, date.today().isoformat(), due),
+        )
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        db.execute(
+            "INSERT INTO appointments (user_id, pet_id, service_type, appointment_date, appointment_time, status) "
+            "VALUES (?, ?, 'Wellness exam', ?, '10:00', 'Confirmed')",
+            (user_id, pet_id, tomorrow),
+        )
+        db.commit()
+    assert client.get("/tasks/reminders").status_code == 401
+    assert client.get("/tasks/reminders", headers={"X-Cron-Secret": "wrong"}).status_code == 401
+    first = client.post("/tasks/reminders", headers={"X-Cron-Secret": "test-cron-secret"})
+    assert first.status_code == 200
+    data = first.get_json()
+    assert data["vaccinations"] == 1 and data["appointments"] == 1
+    second = client.post("/tasks/reminders", headers={"Authorization": "Bearer test-cron-secret"})
+    assert second.get_json()["vaccinations"] == 0 and second.get_json()["appointments"] == 0
+    with app.app_context():
+        db = get_db()
+        assert db.execute("SELECT COUNT(*) FROM reminder_log").fetchone()[0] == 2
+        titles = [row[0] for row in db.execute("SELECT title FROM notifications WHERE user_id = ?", (user_id,)).fetchall()]
+        assert any("Vaccination due for Remy" in title for title in titles)
+        assert any("Clinic appointment tomorrow" in title for title in titles)
+    app.config["CRON_SECRET"] = ""
+    assert client.get("/tasks/reminders").status_code == 503
+
+
+def test_order_cancellation_eligibility_stock_reason_and_notifications(app):
+    from database.db import get_db
+    client = register(app, "cancel@example.test")
+    with app.app_context():
+        db = get_db()
+        product = db.execute("SELECT * FROM products ORDER BY id LIMIT 1").fetchone()
+        product_id, stock = product["id"], product["stock"]
+    token = set_csrf(client)
+    client.post("/cart/add", data={"csrf_token": token, "product_id": str(product_id), "quantity": "2"})
+    token = set_csrf(client)
+    client.post("/checkout", data={"csrf_token": token, "delivery_address": "24 Green Paws Avenue, Test City"})
+    with app.app_context():
+        db = get_db()
+        order = db.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 1").fetchone()
+        order_id = order["id"]
+        assert db.execute("SELECT stock FROM products WHERE id = ?", (product_id,)).fetchone()[0] == stock - 2
+    token = set_csrf(client)
+    response = client.post(f"/orders/{order_id}/cancel", data={"csrf_token": token, "reason": "Ordered by mistake"})
+    assert response.status_code == 302
+    with app.app_context():
+        db = get_db()
+        row = db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        assert row["status"] == "Cancelled" and row["cancel_reason"] == "Ordered by mistake"
+        assert row["inventory_restocked"] == 1
+        assert db.execute("SELECT stock FROM products WHERE id = ?", (product_id,)).fetchone()[0] == stock
+        assert db.execute(
+            "SELECT COUNT(*) FROM order_events WHERE order_id = ? AND status = 'Cancelled'", (order_id,)
+        ).fetchone()[0] == 1
+    # A second cancellation request must not restore stock again.
+    token = set_csrf(client)
+    client.post(f"/orders/{order_id}/cancel", data={"csrf_token": token, "reason": "Again"})
+    with app.app_context():
+        db = get_db()
+        assert db.execute("SELECT stock FROM products WHERE id = ?", (product_id,)).fetchone()[0] == stock
+        assert db.execute("SELECT COUNT(*) FROM order_events WHERE order_id = ? AND status = 'Cancelled'", (order_id,)).fetchone()[0] == 1
+    # Orders already in processing cannot be cancelled by the customer.
+    token = set_csrf(client)
+    client.post("/cart/add", data={"csrf_token": token, "product_id": str(product_id), "quantity": "1"})
+    token = set_csrf(client)
+    client.post("/checkout", data={"csrf_token": token, "delivery_address": "24 Green Paws Avenue, Test City"})
+    with app.app_context():
+        db = get_db()
+        second_order = db.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 1").fetchone()
+        second_id = second_order["id"]
+        db.execute("UPDATE orders SET status = 'Processing' WHERE id = ?", (second_id,))
+        db.commit()
+    token = set_csrf(client)
+    client.post(f"/orders/{second_id}/cancel", data={"csrf_token": token, "reason": "Too late"})
+    with app.app_context():
+        from database.db import get_db as gdb
+        assert gdb().execute("SELECT status FROM orders WHERE id = ?", (second_id,)).fetchone()[0] == "Processing"
+
+
+def test_admin_password_change_session_invalidation_and_cli_reset(app):
+    from database.db import get_db
+    admin = admin_client(app)
+    token = "admin-token"
+    wrong = admin.post("/admin/account", data={
+        "csrf_token": token, "current_password": "wrong-password",
+        "new_password": "NewAdminPass456!", "confirm_password": "NewAdminPass456!",
+    })
+    assert wrong.status_code == 200 and b"Current password is incorrect" in wrong.data
+    assert admin.post("/admin/account", data={
+        "csrf_token": token, "current_password": "AdminPass123!",
+        "new_password": "weakpass", "confirm_password": "weakpass",
+    }).status_code == 200
+    response = admin.post("/admin/account", data={
+        "csrf_token": token, "current_password": "AdminPass123!",
+        "new_password": "NewAdminPass456!", "confirm_password": "NewAdminPass456!",
+    })
+    assert response.status_code == 302 and response.headers["Location"].endswith("/admin/login")
+    # The old session is invalid now.
+    assert admin.get("/admin/").status_code == 302
+    fresh = app.test_client()
+    token = set_csrf(fresh, "login-token")
+    old_login = fresh.post("/admin/login", data={"csrf_token": "login-token", "email": "admin@example.test", "password": "AdminPass123!"})
+    assert b"incorrect" in old_login.data.lower()
+    token = set_csrf(fresh, "login-token-2")
+    new_login = fresh.post("/admin/login", data={"csrf_token": "login-token-2", "email": "admin@example.test", "password": "NewAdminPass456!"})
+    assert new_login.status_code == 302 and new_login.headers["Location"].endswith("/admin/")
+    # CLI reset changes the password and invalidates existing sessions.
+    result = app.test_cli_runner().invoke(args=[
+        "reset-admin-password", "--email", "admin@example.test",
+    ], input="CliResetPass789!\nCliResetPass789!\n")
+    assert result.exit_code == 0, result.output
+    assert fresh.get("/admin/").status_code == 302
+    with app.app_context():
+        actions = [row[0] for row in get_db().execute("SELECT action FROM admin_audit_log").fetchall()]
+        assert "admin.password_change" in actions and "admin.password_reset_cli" in actions

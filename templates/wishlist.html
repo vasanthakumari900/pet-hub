@@ -8,12 +8,12 @@
     {% for product in items %}
     <article class="product-card">
       <a href="{{ url_for('main.product_detail', product_id=product.id) }}">
-        <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon" loading="lazy">{% endif %}</div>
+        <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<span class="product-noimage">No product photo yet</span>{% endif %}</div>
         <span class="category-pill">{{ product.category_name or product.category }}</span>
         <h3>{{ product.name }}</h3>
       </a>
       <p>{{ product.description }}</p>
-      <div class="product-meta"><strong>₹{{ "%.2f"|format(product.price) }}</strong><span>{{ product.stock }} in stock</span></div>
+      <div class="product-meta"><strong>{{ currency_symbol }}{{ "%.2f"|format(effective_price(product)) }}</strong>{% if product.discount_percent %}<span class="price-old">{{ currency_symbol }}{{ "%.2f"|format(product.price) }}</span>{% endif %}<span>{{ product.stock if product.stock > 0 else 'Out of stock' }}</span></div>
       <form method="post" action="{{ url_for('main.toggle_wishlist') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
         <input type="hidden" name="next" value="{{ url_for('main.wishlist') }}">

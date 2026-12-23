@@ -6,7 +6,7 @@
 {% for item in reviews %}
 <tr>
   <td>{{ item.reviewer }}<small>{{ item.reviewer_email }}</small><small>{{ item.created_at }}</small></td>
-  <td><strong>{{ item.title or 'No title' }} · {{ item.rating }}/5</strong><small style="white-space:pre-wrap">{{ item.body }}</small></td>
+  <td><strong>{{ item.title or 'No title' }} · {{ item.rating }}/5</strong><small>Target: {{ item.target_type }}{% if item.target_id %} #{{ item.target_id }}{% endif %}</small><small class="admin-review-body">{{ item.body }}</small></td>
   <td><span class="status-pill">{{ item.status }}</span></td>
   <td><form class="admin-status-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="review_id" value="{{ item.id }}">
     <button class="btn btn-primary btn-sm" name="action" value="approve">Approve</button>

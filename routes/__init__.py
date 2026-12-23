@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
+    Response,
     current_app,
     abort,
     flash,
@@ -31,7 +32,9 @@ from database.business import (
     create_notification,
     grooming_slot_available,
     login_is_throttled,
+    pet_vaccination_status,
     record_login_attempt,
+    split_vaccinations,
     upcoming_vaccinations,
     valid_time,
 )
@@ -44,7 +47,17 @@ from services.email import (
     send_order_confirmation,
     send_booking_cancellation,
 )
+from services.reminders import business_today, run_reminders
 from services.storage import StorageError, upload_pet_image, uploads_available
+
+
+def effective_price(product):
+    """Return the selling price after an optional percentage discount."""
+    price = float(product["price"])
+    discount = int(product["discount_percent"] or 0) if "discount_percent" in product.keys() else 0
+    if discount > 0:
+        return round(price * (100 - discount) / 100.0, 2)
+    return price
 
 
 main_bp = Blueprint("main", __name__)
@@ -237,21 +250,26 @@ def safe_next_url(target):
     return target
 
 
-@main_bp.app_context_processor
+CURRENCY_SYMBOLS = {"INR": "\u20b9", "USD": "$", "EUR": "\u20ac", "GBP": "\u00a3", "AUD": "A$", "CAD": "C$"}
+
+
 def inject_globals():
     cart_count = 0
     wishlist_count = 0
     unread_notifications = 0
+    wishlist_ids = set()
     if session.get("user_id"):
         db = get_db()
         cart_count = db.execute(
             "SELECT COALESCE(SUM(quantity), 0) FROM cart_items WHERE user_id = ?",
             (session["user_id"],),
         ).fetchone()[0]
-        wishlist_count = db.execute(
-            "SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?",
+        wishlist_rows = db.execute(
+            "SELECT product_id FROM wishlist_items WHERE user_id = ?",
             (session["user_id"],),
-        ).fetchone()[0]
+        ).fetchall()
+        wishlist_ids = {row["product_id"] for row in wishlist_rows}
+        wishlist_count = len(wishlist_ids)
         unread_notifications = db.execute(
             "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0",
             (session["user_id"],),
@@ -273,6 +291,12 @@ def inject_globals():
         "business_settings": business_settings,
         "placeholder_image": PLACEHOLDER_IMAGE,
         "csp_nonce": getattr(g, "csp_nonce", ""),
+        "wishlist_ids": wishlist_ids,
+        "effective_price": effective_price,
+        "analytics_site_id": current_app.config.get("ANALYTICS_SITE_ID", ""),
+        "currency_symbol": CURRENCY_SYMBOLS.get(
+            (business_settings["currency"] if business_settings else "INR") or "INR", "\u20b9"
+        ),
     }
 
 
@@ -729,7 +753,21 @@ def product_detail(product_id):
             "SELECT 1 FROM wishlist_items WHERE user_id = ? AND product_id = ?",
             (session["user_id"], product_id),
         ).fetchone() is not None
-    return render_template("product_detail.html", product=product, in_wishlist=in_wishlist)
+    gallery = get_db().execute(
+        "SELECT * FROM product_images WHERE product_id = ? ORDER BY id", (product_id,)
+    ).fetchall()
+    related = get_db().execute(
+        """
+        SELECT p.* FROM products p JOIN product_categories c ON c.id = p.category_id
+        WHERE p.category_id = ? AND p.id != ? AND p.is_active = 1 AND c.is_active = 1
+        ORDER BY p.is_featured DESC, p.name LIMIT 4
+        """,
+        (product["category_id"], product_id),
+    ).fetchall()
+    return render_template(
+        "product_detail.html", product=product, in_wishlist=in_wishlist,
+        gallery=gallery, related=related,
+    )
 
 
 @main_bp.route("/contact", methods=["GET", "POST"])
@@ -1500,7 +1538,6 @@ def boarding_reservations():
         feeding_instructions = request.form.get("feeding_instructions", "").strip()
         emergency_contact_name = request.form.get("emergency_contact_name", "").strip()
         emergency_contact_phone = request.form.get("emergency_contact_phone", "").strip()
-        vaccination_confirmed = 1 if request.form.get("vaccination_confirmed") else 0
         try:
             facility_id = int(facility_id)
         except ValueError:
@@ -1509,6 +1546,21 @@ def boarding_reservations():
             "SELECT * FROM boarding_facilities WHERE id = ? AND is_active = 1",
             (facility_id,),
         ).fetchone()
+        required_vax = (
+            split_vaccinations(facility["required_vaccinations"])
+            if facility and "required_vaccinations" in facility.keys() else []
+        )
+        needs_vax = bool(facility and (facility["vaccination_required"] or required_vax))
+        vaccination_status = {"required": [], "missing": [], "verified": True}
+        if needs_vax and pet_id:
+            vaccination_status = pet_vaccination_status(
+                db, pet_id, facility["required_vaccinations"], check_in,
+                default_required=bool(facility["vaccination_required"]),
+            )
+        elif needs_vax:
+            names = required_vax or ["Rabies"]
+            vaccination_status = {"required": names, "missing": names, "verified": False}
+        vaccination_verified = 1 if vaccination_status["verified"] else 0
         try:
             nights = (date.fromisoformat(check_out) - date.fromisoformat(check_in)).days
             valid_dates = date.fromisoformat(check_in) >= date.today() and 1 <= nights <= 365
@@ -1521,8 +1573,8 @@ def boarding_reservations():
             flash("Select an available boarding facility.", "error")
         elif not valid_dates:
             flash("Select a valid stay between 1 and 365 nights.", "error")
-        elif facility["vaccination_required"] and not vaccination_confirmed:
-            flash("Confirm that your pet's vaccinations are current for this facility.", "error")
+        elif needs_vax and not pet_id:
+            flash("Select your pet so vaccination records can be checked for this facility.", "error")
         elif len(feeding_instructions) > 2000 or len(special_notes) > 2000:
             flash("Keep care instructions under 2000 characters.", "error")
         elif len(emergency_contact_name) > 120 or len(emergency_contact_phone) > 40:
@@ -1554,7 +1606,7 @@ def boarding_reservations():
                         session["user_id"], pet_id, facility["accommodation_type"],
                         check_in, check_out, special_notes, facility_id, total,
                         feeding_instructions, emergency_contact_name,
-                        emergency_contact_phone, vaccination_confirmed,
+                        emergency_contact_phone, vaccination_verified,
                     ),
                 )
                 create_notification(
@@ -1563,7 +1615,15 @@ def boarding_reservations():
                     "/boarding-reservations",
                 )
                 db.commit()
-                flash(f"Boarding reservation requested. Estimated total: ₹{total:.2f}.", "success")
+                if needs_vax and not vaccination_verified:
+                    flash(
+                        "Reservation requested and pending review. Missing or expired vaccination records: "
+                        + ", ".join(vaccination_status["missing"])
+                        + ". An administrator will review this booking.",
+                        "error",
+                    )
+                else:
+                    flash(f"Boarding reservation requested. Estimated total: ₹{total:.2f}.", "success")
                 # Send booking confirmation email (non-blocking)
                 try:
                     user = db.execute("SELECT full_name, email FROM users WHERE id = ?", (session["user_id"],)).fetchone()
@@ -1597,7 +1657,7 @@ def boarding_reservations():
         (session["user_id"],),
     ).fetchall()
     facilities = db.execute(
-        "SELECT id, name, accommodation_type, daily_rate, capacity, photo_url, vaccination_required, checkin_time, checkout_time FROM boarding_facilities WHERE is_active = 1 ORDER BY name"
+        "SELECT id, name, accommodation_type, daily_rate, capacity, photo_url, vaccination_required, required_vaccinations, checkin_time, checkout_time FROM boarding_facilities WHERE is_active = 1 ORDER BY name"
     ).fetchall()
     return render_template(
         "boarding_reservations.html", pets=pets_list,
@@ -1695,7 +1755,7 @@ def cart():
         "SELECT c.id, c.quantity, p.* FROM cart_items c JOIN products p ON p.id = c.product_id WHERE c.user_id = ?",
         (session["user_id"],),
     ).fetchall()
-    total = sum(item["quantity"] * item["price"] for item in items)
+    total = sum(item["quantity"] * effective_price(item) for item in items)
     return render_template("cart.html", items=items, total=total)
 
 
@@ -1714,10 +1774,24 @@ def update_cart():
     if item:
         if action == "remove" or item["quantity"] <= 1 and action == "decrease":
             db.execute("DELETE FROM cart_items WHERE id = ?", (item["id"],))
-        elif action == "increase" and item["quantity"] < item["stock"]:
-            db.execute("UPDATE cart_items SET quantity = quantity + 1 WHERE id = ?", (item["id"],))
+        elif action == "increase":
+            if item["quantity"] < item["stock"]:
+                db.execute("UPDATE cart_items SET quantity = quantity + 1 WHERE id = ?", (item["id"],))
+            else:
+                flash("That is all the stock available for this product.", "error")
         elif action == "decrease":
             db.execute("UPDATE cart_items SET quantity = quantity - 1 WHERE id = ?", (item["id"],))
+        elif action == "set":
+            try:
+                wanted = int(request.form.get("quantity", "0"))
+            except ValueError:
+                wanted = 0
+            if wanted < 1:
+                db.execute("DELETE FROM cart_items WHERE id = ?", (item["id"],))
+            elif wanted <= item["stock"]:
+                db.execute("UPDATE cart_items SET quantity = ? WHERE id = ?", (wanted, item["id"]))
+            else:
+                flash("Only available stock can be added to the cart.", "error")
         db.commit()
     return redirect(url_for("main.cart"))
 
@@ -1732,21 +1806,42 @@ def add_to_cart():
     product = db.execute(
         "SELECT * FROM products WHERE id = ? AND is_active = 1", (product_id,)
     ).fetchone()
-    if not product or product["stock"] < 1:
+    try:
+        wanted = int(request.form.get("quantity", "1"))
+    except (TypeError, ValueError):
+        wanted = 0
+    if wanted < 1:
+        flash("Choose a quantity of at least 1.", "error")
+    elif not product or product["stock"] < 1:
         flash("This product is currently unavailable.", "error")
+    elif wanted > product["stock"]:
+        flash("Only available stock can be added to the cart.", "error")
     else:
+        cameto = 0
         existing = db.execute(
             "SELECT * FROM cart_items WHERE user_id = ? AND product_id = ?",
             (session["user_id"], product_id),
         ).fetchone()
         if existing:
-            if existing["quantity"] < product["stock"]:
-                db.execute("UPDATE cart_items SET quantity = quantity + 1 WHERE id = ?", (existing["id"],))
+            if existing["quantity"] + wanted <= product["stock"]:
+                db.execute(
+                    "UPDATE cart_items SET quantity = quantity + ? WHERE id = ?",
+                    (wanted, existing["id"]),
+                )
+                cameto = 1
+            else:
+                flash("Only available stock can be added to the cart.", "error")
         else:
-            db.execute("INSERT INTO cart_items (user_id, product_id, quantity) VALUES (?, ?, 1)", (session["user_id"], product_id))
+            db.execute(
+                "INSERT INTO cart_items (user_id, product_id, quantity) VALUES (?, ?, ?)",
+                (session["user_id"], product_id, wanted),
+            )
+            cameto = 1
         db.commit()
-        flash("Added to your shopping cart.", "success")
-    return redirect(url_for("main.shop"))
+        if cameto:
+            flash("Added to your shopping cart.", "success")
+    next_url = safe_next_url(request.form.get("next"))
+    return redirect(next_url or url_for("main.shop"))
 
 
 @main_bp.route("/checkout", methods=["POST"])
@@ -1784,7 +1879,7 @@ def checkout():
         flash("One or more cart quantities exceed available stock. Review your cart.", "error")
         return redirect(url_for("main.cart"))
 
-    total = sum(item["quantity"] * item["price"] for item in items)
+    total = sum(item["quantity"] * effective_price(item) for item in items)
     cursor = db.execute(
         "INSERT INTO orders (user_id, total, status, delivery_address, payment_method) VALUES (?, ?, ?, ?, ?)",
         (
@@ -1798,7 +1893,7 @@ def checkout():
             "INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)",
             (
                 order_id, item["id"], item["name"], item["quantity"],
-                item["price"],
+                effective_price(item),
             ),
         )
         updated = db.execute(
@@ -1826,7 +1921,7 @@ def checkout():
         user = db.execute("SELECT full_name, email FROM users WHERE id = ?", (session["user_id"],)).fetchone()
         if user:
             order_items = [
-                {"product_name": item["name"], "quantity": item["quantity"], "unit_price": item["price"]}
+                {"product_name": item["name"], "quantity": item["quantity"], "unit_price": effective_price(item)}
                 for item in items
             ]
             send_order_confirmation(
@@ -1840,6 +1935,70 @@ def checkout():
             )
     except Exception:
         pass
+    return redirect(url_for("main.order_detail", order_id=order_id))
+
+
+@main_bp.route("/orders/<int:order_id>/cancel", methods=["POST"])
+@login_required
+def cancel_order(order_id):
+    if not validate_csrf():
+        abort(403)
+    reason = request.form.get("reason", "").strip()
+    if len(reason) > 500:
+        flash("Keep the cancellation reason under 500 characters.", "error")
+        return redirect(url_for("main.order_detail", order_id=order_id))
+    db = get_db()
+    db.execute("BEGIN IMMEDIATE")
+    order = db.execute(
+        "SELECT * FROM orders WHERE id = ? AND user_id = ?",
+        (order_id, session["user_id"]),
+    ).fetchone()
+    if not order:
+        db.rollback()
+        abort(404)
+    if order["status"] != "Pending confirmation":
+        db.rollback()
+        flash("This order can no longer be cancelled because processing has started.", "error")
+        return redirect(url_for("main.order_detail", order_id=order_id))
+    restocked = order["inventory_restocked"]
+    if not restocked:
+        items = db.execute(
+            "SELECT product_id, quantity FROM order_items WHERE order_id = ?", (order_id,)
+        ).fetchall()
+        for item in items:
+            if item["product_id"]:
+                db.execute(
+                    "UPDATE products SET stock = stock + ? WHERE id = ?",
+                    (item["quantity"], item["product_id"]),
+                )
+        restocked = 1
+    note = "Cancelled by customer." + (f" Reason: {reason}" if reason else "")
+    db.execute(
+        "UPDATE orders SET status = 'Cancelled', cancel_reason = ?, inventory_restocked = ? WHERE id = ?",
+        (reason, restocked, order_id),
+    )
+    db.execute(
+        "INSERT INTO order_events (order_id, status, note) VALUES (?, ?, ?)",
+        (order_id, "Cancelled", note),
+    )
+    create_notification(
+        db, session["user_id"], f"Order #{order_id} cancelled",
+        "Your order request was cancelled and stock was restored.", f"/orders/{order_id}",
+    )
+    db.commit()
+    try:
+        from services.email import send_email
+        settings_row = db.execute("SELECT business_email FROM business_settings WHERE id = 1").fetchone()
+        if settings_row and settings_row["business_email"]:
+            send_email(
+                settings_row["business_email"],
+                f"[PET HUB] Order #{order_id} cancelled by customer",
+                f"Order #{order_id} was cancelled by the customer. Reason: {reason or 'not provided'}",
+                purpose="order_cancelled_admin",
+            )
+    except Exception:
+        pass
+    flash("Order cancelled and stock restored.", "success")
     return redirect(url_for("main.order_detail", order_id=order_id))
 
 
@@ -1978,10 +2137,70 @@ def grooming_availability():
     }
 
 
+REVIEW_TARGET_TYPES = {"general", "product", "clinic", "grooming", "boarding"}
+REVIEW_TARGET_LABELS = {
+    "general": "PET HUB", "product": "product", "clinic": "clinic appointment",
+    "grooming": "grooming booking", "boarding": "boarding stay",
+}
+
+
+def _review_target_problem(db, user_id, target_type, target_id):
+    if target_type == "general":
+        return None
+    if not target_id:
+        return "Choose a completed booking or purchase to review."
+    if target_type == "product":
+        row = db.execute(
+            "SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+            "WHERE oi.product_id = ? AND o.user_id = ? AND o.status = 'Completed'",
+            (target_id, user_id),
+        ).fetchone()
+        return None if row else "You can review a product after a completed order."
+    if target_type == "clinic":
+        row = db.execute(
+            "SELECT 1 FROM appointments WHERE id = ? AND user_id = ? AND status = 'Completed'",
+            (target_id, user_id),
+        ).fetchone()
+        return None if row else "You can review this clinic visit after it is completed."
+    if target_type == "grooming":
+        row = db.execute(
+            "SELECT 1 FROM grooming_bookings WHERE id = ? AND user_id = ? AND status = 'Completed'",
+            (target_id, user_id),
+        ).fetchone()
+        return None if row else "You can review this grooming visit after it is completed."
+    if target_type == "boarding":
+        row = db.execute(
+            "SELECT 1 FROM boarding_reservations WHERE id = ? AND user_id = ? AND status = 'Checked out'",
+            (target_id, user_id),
+        ).fetchone()
+        return None if row else "You can review this boarding stay after check-out."
+    return "Choose a valid review type."
+
+
+def _review_target_name(db, target_type, target_id):
+    if target_type == "product" and target_id:
+        row = db.execute("SELECT name FROM products WHERE id = ?", (target_id,)).fetchone()
+        return row["name"] if row else "Product"
+    if target_type == "clinic":
+        return "Clinic appointment"
+    if target_type == "grooming":
+        return "Grooming booking"
+    if target_type == "boarding":
+        return "Boarding stay"
+    return "General review"
+
+
 @main_bp.route("/reviews", methods=["GET", "POST"])
 @login_required
 def reviews():
     db = get_db()
+    target_type = request.form.get("target_type", request.args.get("target_type", "general")) or "general"
+    try:
+        target_id = int(request.form.get("target_id", request.args.get("target_id", "0")) or 0) or None
+    except ValueError:
+        target_id = None
+    if target_type not in REVIEW_TARGET_TYPES:
+        target_type = "general"
     if request.method == "POST":
         if not validate_csrf():
             abort(403)
@@ -1991,31 +2210,80 @@ def reviews():
             rating = 0
         title = request.form.get("title", "").strip()
         body = request.form.get("body", "").strip()
+        target_problem = _review_target_problem(db, session["user_id"], target_type, target_id)
+        duplicate = False
+        if target_type != "general" and target_id:
+            duplicate = db.execute(
+                "SELECT 1 FROM reviews WHERE user_id = ? AND target_type = ? AND target_id = ? "
+                "AND status != 'Rejected'",
+                (session["user_id"], target_type, target_id),
+            ).fetchone() is not None
         if rating not in range(1, 6) or len(body) < 10 or len(body) > 2000 or len(title) > 120:
             flash("Choose a rating from 1 to 5 and write at least 10 characters.", "error")
+        elif target_problem:
+            flash(target_problem, "error")
+        elif duplicate:
+            flash("You already reviewed this item.", "error")
         else:
-            db.execute(
-                "INSERT INTO reviews (user_id, rating, title, body) VALUES (?, ?, ?, ?)",
-                (session["user_id"], rating, title, body),
-            )
-            db.commit()
-            flash("Thank you. Your review will appear after moderation.", "success")
-            return redirect(url_for("main.reviews"))
-    my_reviews = db.execute(
+            try:
+                db.execute(
+                    "INSERT INTO reviews (user_id, rating, title, body, target_type, target_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (session["user_id"], rating, title, body, target_type, target_id),
+                )
+                db.commit()
+                flash("Thank you. Your review will appear after moderation.", "success")
+                return redirect(url_for("main.reviews"))
+            except INTEGRITY_ERRORS:
+                db.rollback()
+                flash("You already reviewed this item.", "error")
+    my_reviews = [dict(row) for row in db.execute(
         "SELECT * FROM reviews WHERE user_id = ? ORDER BY created_at DESC",
         (session["user_id"],),
-    ).fetchall()
-    approved = db.execute(
+    ).fetchall()]
+    approved = [dict(row) for row in db.execute(
         "SELECT r.*, u.full_name AS reviewer FROM reviews r JOIN users u ON u.id = r.user_id "
         "WHERE r.status = 'Approved' ORDER BY r.created_at DESC LIMIT 30"
-    ).fetchall()
-    return render_template("reviews.html", my_reviews=my_reviews, approved=approved)
+    ).fetchall()]
+    for row in my_reviews:
+        row["target_name"] = _review_target_name(db, row["target_type"], row["target_id"])
+    for row in approved:
+        row["target_name"] = _review_target_name(db, row["target_type"], row["target_id"])
+    review_target = None
+    if target_type != "general" and target_id:
+        problem = _review_target_problem(db, session["user_id"], target_type, target_id)
+        if not problem:
+            review_target = {
+                "type": target_type, "id": target_id,
+                "name": _review_target_name(db, target_type, target_id),
+            }
+    return render_template(
+        "reviews.html", my_reviews=my_reviews, approved=approved,
+        review_target=review_target, target_type=target_type, target_id=target_id,
+    )
 
 
 @main_bp.route("/find-a-pet")
 def find_a_pet():
     """Breed finder. No adoption listings exist, so none are shown."""
-    return render_template("find_a_pet.html")
+    species = request.args.get("species", "").strip().lower()
+    size = request.args.get("size", "").strip().lower()
+    query = request.args.get("q", "").strip().lower()
+    breeds = list(BREEDS)
+    if species in {"dogs", "cats"}:
+        breeds = [item for item in breeds if item["category"] == species]
+    if size:
+        breeds = [item for item in breeds if item["size"].lower() == size]
+    if query:
+        breeds = [
+            item for item in breeds
+            if query in (item["name"] + " " + item["origin"] + " " + item["temperament"] + " " + item["summary"]).lower()
+        ]
+    sizes = sorted({item["size"] for item in BREEDS})
+    return render_template(
+        "find_a_pet.html", breeds=breeds, sizes=sizes,
+        species=species, size=size, query=query,
+    )
 
 
 @main_bp.route("/resend-verification", methods=["POST"])
@@ -2057,7 +2325,60 @@ def refund_policy():
     return render_template("policy.html", policy="refund")
 
 
+@main_bp.route("/tasks/reminders", methods=["GET", "POST"])
+def reminder_task():
+    """Run scheduled reminders. Requires X-Cron-Secret or Bearer CRON_SECRET."""
+    configured = current_app.config.get("CRON_SECRET") or ""
+    if not configured:
+        return jsonify({"error": "Reminder task is not configured."}), 503
+    provided = request.headers.get("X-Cron-Secret", "")
+    auth = request.headers.get("Authorization", "")
+    if not provided and auth.startswith("Bearer "):
+        provided = auth[7:]
+    if not provided or not secrets.compare_digest(provided, configured):
+        return jsonify({"error": "Unauthorized."}), 401
+    db = get_db()
+    today = business_today(db)
+    counts = run_reminders(db, today)
+    return jsonify({"status": "ok", "date": today.isoformat(), **counts})
+
+
+@main_bp.route("/robots.txt")
+def robots_txt():
+    lines = [
+        "User-agent: *", "Allow: /", "Disallow: /admin", "Disallow: /dashboard",
+        "Disallow: /pets", "Disallow: /pet-health", "Disallow: /cart",
+        "Disallow: /checkout", "Disallow: /orders", "Disallow: /wishlist",
+        "Disallow: /notifications", "Disallow: /profile", "Disallow: /reviews",
+        "Disallow: /clinic-appointments", "Disallow: /grooming-bookings",
+        "Disallow: /boarding-reservations", "Disallow: /tasks/",
+        f"Sitemap: {url_for('main.sitemap', _external=True)}",
+    ]
+    return Response("\n".join(lines) + "\n", mimetype="text/plain")
+
+
+@main_bp.route("/sitemap.xml")
+def sitemap():
+    paths = [
+        "main.home", "main.pet_information", "main.find_a_pet", "main.care_tips",
+        "main.clinic", "main.grooming", "main.boarding", "main.shop",
+        "main.about", "main.contact", "main.privacy_policy", "main.terms",
+        "main.refund_policy",
+    ]
+    urls = [url_for(name, _external=True) for name in paths]
+    urls += [url_for("main.breed_detail", slug=item["slug"], _external=True) for item in BREEDS]
+    urls += [url_for("main.care_article", slug=item["slug"], _external=True) for item in CARE_ARTICLES]
+    items = "".join(f"<url><loc>{url}</loc></url>" for url in urls)
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{items}</urlset>"
+    )
+    return Response(xml, mimetype="application/xml")
+
+
 def register_routes(app):
+    app.context_processor(inject_globals)
     app.register_blueprint(main_bp)
     from routes.admin import admin_bp, register_admin_cli
 

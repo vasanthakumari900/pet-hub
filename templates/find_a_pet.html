@@ -1,13 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Find a Pet | PET HUB{% endblock %}
+{% block title %}Breed Finder | PET HUB{% endblock %}
+{% block meta_description %}Use the PET HUB breed finder to filter dog and cat breeds by species, size and temperament. No fictional adoption listings are shown.{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container"><span class="section-tag">Find a pet</span><h1>Choose a companion that fits your home</h1><p>Use our breed directory to compare needs, size and care before you decide.</p></div></section>
+<section class="page-hero"><div class="container"><span class="section-tag">Breed finder</span><h1>Find a breed that fits your home</h1><p>Filter dog and cat breeds by species, size and temperament, then open the full profile or compare breeds side by side.</p></div></section>
 <section class="section"><div class="container">
-  <div class="medical-note"><strong>No adoption listings yet.</strong> PET HUB does not show invented adoption animals, breeders or availability. When genuine, verified listings are added by an administrator, they will appear here.</div>
-  <div class="cards-grid three-cols">
-    <article class="info-card"><h3>Browse dog breeds</h3><p>Filter large, medium, small and toy breeds with care notes.</p><a class="btn btn-primary btn-sm" href="{{ url_for('main.pet_information', category='dogs') }}">View dog breeds</a></article>
-    <article class="info-card"><h3>Browse cat breeds</h3><p>Explore eight cat breed profiles with photographs and health notes.</p><a class="btn btn-primary btn-sm" href="{{ url_for('main.pet_information', category='cats') }}">View cat breeds</a></article>
-    <article class="info-card"><h3>Compare breeds</h3><p>Compare size, lifespan and grooming side by side.</p><a class="btn btn-outline btn-sm" href="{{ url_for('main.compare_breeds') }}">Open comparison</a></article>
+  <form class="filter-bar" method="get" role="search" aria-label="Find a breed">
+    <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Breed, origin, temperament"></label>
+    <label><span>Species</span><select name="species"><option value="">All</option><option value="dogs" {% if species == 'dogs' %}selected{% endif %}>Dogs</option><option value="cats" {% if species == 'cats' %}selected{% endif %}>Cats</option></select></label>
+    <label><span>Size</span><select name="size"><option value="">All sizes</option>{% for item in sizes %}<option value="{{ item|lower }}" {% if size == item|lower %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+    <button class="btn btn-primary" type="submit">Find breeds</button>
+  </form>
+  <div class="toolbar-row">
+    <a class="btn btn-outline btn-sm" href="{{ url_for('main.pet_information') }}">Full breed directory</a>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('main.compare_breeds') }}">Compare breeds</a>
+  </div>
+  <div class="medical-note">PET HUB does not show invented adoption listings. This breed finder uses the verified breed directory only.</div>
+  <div class="cards-grid three-cols editorial-grid">
+    {% for item in breeds %}
+    <article class="info-card editorial-card">
+      <img class="editorial-image" src="{{ url_for('static', filename=item.image) }}" alt="{{ item.alt }}" loading="lazy" width="800" height="600">
+      <div class="editorial-card-body">
+        <span class="category-pill">{{ item.category|title }}</span>
+        <h3>{{ item.name }}</h3>
+        <p>{{ item.summary }}</p>
+        <p class="breed-facts"><span>{{ item.size }}</span><span>{{ item.lifespan }}</span><span>{{ item.origin }}</span></p>
+        <a class="text-link" href="{{ url_for('main.breed_detail', slug=item.slug) }}">View details →</a>
+      </div>
+    </article>
+    {% else %}
+    <div class="empty-state"><h3>No breeds match those filters</h3><p>Try another size or clear the search.</p><a class="btn btn-outline btn-sm" href="{{ url_for('main.find_a_pet') }}">Clear filters</a></div>
+    {% endfor %}
   </div>
 </div></section>
 {% endblock %}

@@ -9,14 +9,24 @@
       <div class="table-wrap"><table class="compare-table order-items-table">
         <thead><tr><th>Product</th><th>Quantity</th><th>Line total</th></tr></thead>
         <tbody>
-          {% for item in items %}<tr><td>{{ item.product_name }}</td><td>{{ item.quantity }}</td><td>₹{{ "%.2f"|format(item.unit_price * item.quantity) }}</td></tr>{% endfor %}
+          {% for item in items %}<tr><td>{{ item.product_name }}{% if order.status == 'Completed' and item.product_id %}<br><a class="text-link" href="{{ url_for('main.reviews', target_type='product', target_id=item.product_id) }}">Write a product review</a>{% endif %}</td><td>{{ item.quantity }}</td><td>{{ currency_symbol }}{{ "%.2f"|format(item.unit_price * item.quantity) }}</td></tr>{% endfor %}
         </tbody>
-        <tfoot><tr><th colspan="2">Order total</th><th>₹{{ "%.2f"|format(order.total) }}</th></tr></tfoot>
+        <tfoot><tr><th colspan="2">Order total</th><th>{{ currency_symbol }}{{ "%.2f"|format(order.total) }}</th></tr></tfoot>
       </table></div>
       <p><strong>Payment method:</strong> {{ order.payment_method }}</p>
       <p><strong>Payment status:</strong> {{ order.payment_status }}</p>
       <p><strong>Delivery / pickup:</strong> {{ order.delivery_address }}</p>
       <p class="muted">No online payment was processed. Payment is recorded by the business on delivery or at pickup.</p>
+      {% if order.cancel_reason %}<p><strong>Cancellation reason:</strong> {{ order.cancel_reason }}</p>{% endif %}
+      {% if order.status == 'Pending confirmation' %}
+      <form method="post" action="{{ url_for('main.cancel_order', order_id=order.id) }}" class="cancel-order-form" data-confirm="Cancel this order request and restore stock?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Reason for cancelling (optional)<textarea name="reason" rows="2" maxlength="500"></textarea></label>
+        <button class="btn btn-outline btn-sm" type="submit">Cancel order</button>
+      </form>
+      {% elif order.status in ['Processing', 'Ready for pickup', 'Shipped'] %}
+      <p class="muted">This order can no longer be cancelled because processing has started.</p>
+      {% endif %}
     </article>
     <article class="info-card">
       <h3>Order status timeline</h3>

@@ -4,7 +4,7 @@ import logging
 import os
 import secrets
 import sys
-from flask import Flask, g, request
+from flask import Flask, g, render_template, request
 from config import config_by_name
 from database import db
 from routes import register_routes
@@ -96,6 +96,8 @@ def create_app(config_name=None, test_config=None):
         script_src = "script-src 'self'"
         if nonce:
             script_src += f" 'nonce-{nonce}'"
+        if app.config.get("ANALYTICS_SITE_ID"):
+            script_src += " https://plausible.io"
         csp = (
             "default-src 'self'; "
             f"{script_src}; "
@@ -109,7 +111,28 @@ def create_app(config_name=None, test_config=None):
         )
         response.headers["Content-Security-Policy"] = csp
 
+        # Long cache for static assets (images, CSS, JS, vendored libraries).
+        if request.path.startswith("/static/") and response.status_code == 200:
+            response.headers.setdefault("Cache-Control", "public, max-age=604800")
+
         return response
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return render_template("errors/403.html"), 403
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return render_template("errors/404.html"), 404
+
+    @app.errorhandler(500)
+    def server_error(error):
+        app.logger.exception("Unhandled server error")
+        return render_template("errors/500.html"), 500
+
+    @app.errorhandler(503)
+    def service_unavailable(error):
+        return render_template("errors/503.html"), 503
 
     return app
 

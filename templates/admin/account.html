@@ -1,0 +1,16 @@
+{% extends "admin/shell.html" %}
+{% block title %}Admin account | PET HUB{% endblock %}
+{% block admin_content %}
+<div class="admin-page-heading"><div><span class="section-tag">Security</span><h1>Administrator account</h1><p>Signed in as {{ admin.email }}. Change the password here. All admin sessions end after a change.</p></div></div>
+<section class="admin-panel admin-narrow">
+    <h2>Change password</h2>
+    <form class="admin-form-grid" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
+        <label class="admin-field-full">Current password<input type="password" name="current_password" required autocomplete="current-password"></label>
+        <label>New password<input type="password" name="new_password" required minlength="12" autocomplete="new-password"></label>
+        <label>Confirm new password<input type="password" name="confirm_password" required minlength="12" autocomplete="new-password"></label>
+        <p class="muted admin-field-full">Use 12 or more characters with uppercase, lowercase, a number and a special character.</p>
+        <button class="btn btn-primary admin-field-full" type="submit">Change password</button>
+    </form>
+</section>
+{% endblock %}

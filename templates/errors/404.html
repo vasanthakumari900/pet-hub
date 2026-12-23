@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Page not found | PET HUB{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<section class="section error-page"><div class="container error-card">
+  <span class="section-tag">404</span>
+  <h1>We could not find that page</h1>
+  <p>The link may be old, or the page may have moved. Try the breed directory, shop or home page.</p>
+  <div class="error-actions">
+    <a class="btn btn-primary" href="{{ url_for('main.home') }}">Go to home</a>
+    <a class="btn btn-outline" href="{{ url_for('main.pet_information') }}">Browse breeds</a>
+    <a class="btn btn-outline" href="{{ url_for('main.shop') }}">Visit shop</a>
+  </div>
+</div></section>
+{% endblock %}

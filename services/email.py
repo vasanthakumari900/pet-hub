@@ -15,6 +15,38 @@ from flask import current_app
 logger = logging.getLogger(__name__)
 
 
+def _mask_email(address):
+    """Mask a recipient address so logs and the email log do not store full addresses."""
+    if not address or "@" not in address:
+        return "***"
+    local, domain = address.split("@", 1)
+    return (local[:1] or "*") + "***@" + domain
+
+
+def _record_email_log(app, purpose, status):
+    """Store a delivery status row without recipient addresses or message content."""
+    try:
+        from database.db import get_db
+        db = get_db()
+        db.execute(
+            "INSERT INTO email_log (purpose, status) VALUES (?, ?)",
+            ((purpose or "general")[:40], status),
+        )
+        db.commit()
+    except Exception:
+        logger.debug("Could not write email_log row")
+
+
+def _currency_symbol():
+    try:
+        from database.db import get_db
+        row = get_db().execute("SELECT currency FROM business_settings WHERE id = 1").fetchone()
+        symbols = {"INR": "\u20b9", "USD": "$", "EUR": "\u20ac", "GBP": "\u00a3", "AUD": "A$", "CAD": "C$"}
+        return symbols.get(row["currency"] if row else "INR", "\u20b9")
+    except Exception:
+        return "\u20b9"
+
+
 def _build_smtp_connection(app):
     """Create and return an SMTP connection if configured."""
     server = app.config.get("MAIL_SERVER")
@@ -45,6 +77,7 @@ def send_email(
     body_html: Optional[str] = None,
     cc: Optional[List[str]] = None,
     bcc: Optional[List[str]] = None,
+    purpose: str = "general",
 ) -> bool:
     """Send an email via SMTP or log it if not configured.
 
@@ -57,7 +90,7 @@ def send_email(
         bcc: Optional list of BCC recipients
 
     Returns:
-        True if email was sent or logged, False on error
+        True if email was sent, False when suppressed or on error.
     """
     app = current_app._get_current_object()
     suppress = app.config.get("MAIL_SUPPRESS_SEND", False)
@@ -81,22 +114,27 @@ def send_email(
     if body_html:
         msg.attach(MIMEText(body_html, "html"))
 
+    masked = _mask_email(to)
     if suppress or not app.config.get("MAIL_SERVER"):
-        logger.info("EMAIL NOT SENT (SMTP not configured or suppressed): To=%s, Subject=%s", to, subject)
+        logger.info("EMAIL NOT SENT (SMTP not configured or suppressed): To=%s, Subject=%s", masked, subject)
+        _record_email_log(app, purpose, "suppressed")
         return False
 
     conn = _build_smtp_connection(app)
     if not conn:
-        logger.error("SMTP connection failed; email not sent: To=%s, Subject=%s", to, subject)
+        logger.error("SMTP connection failed; email not sent: To=%s, Subject=%s", masked, subject)
+        _record_email_log(app, purpose, "failed")
         return False
 
     try:
         conn.sendmail(sender, recipients, msg.as_string())
         conn.quit()
-        logger.info("Email sent: To=%s, Subject=%s", to, subject)
+        logger.info("Email sent: To=%s, Subject=%s", masked, subject)
+        _record_email_log(app, purpose, "sent")
         return True
     except Exception as e:
-        logger.error("Failed to send email to %s: %s", to, e)
+        logger.error("Failed to send email to %s: %s", masked, e)
+        _record_email_log(app, purpose, "failed")
         return False
 
 
@@ -134,7 +172,7 @@ The PET HUB Team
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
 </html>"""
-    return send_email(user_email, subject, body_text, body_html)
+    return send_email(user_email, subject, body_text, body_html, purpose="welcome")
 
 
 def send_booking_confirmation(
@@ -178,7 +216,7 @@ The PET HUB Team
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
 </html>"""
-    return send_email(user_email, subject, body_text, body_html)
+    return send_email(user_email, subject, body_text, body_html, purpose="booking_confirmation")
 
 
 def send_order_confirmation(
@@ -192,7 +230,8 @@ def send_order_confirmation(
 ) -> bool:
     """Send order confirmation email."""
     subject = f"Order #{order_id} Confirmed - PET HUB"
-    items_text = "\n".join(f"- {item['quantity']}x {item['product_name']} @ ₹{item['unit_price']:.2f}" for item in items)
+    symbol = _currency_symbol()
+    items_text = "\n".join(f"- {item['quantity']}x {item['product_name']} @ {symbol}{item['unit_price']:.2f}" for item in items)
     body_text = f"""Dear {user_name},
 
 Thank you for your order! Your order has been received and is being processed.
@@ -204,14 +243,14 @@ Delivery: {delivery_address}
 Items:
 {items_text}
 
-Total: ₹{total:.2f}
+Total: {symbol}{total:.2f}
 
 No payment was processed online. Payment will be collected per your selected method.
 
 Best regards,
 The PET HUB Team
 """
-    items_html = "".join(f"<li>{item['quantity']}x {html.escape(item['product_name'])} @ ₹{item['unit_price']:.2f}</li>" for item in items)
+    items_html = "".join(f"<li>{item['quantity']}x {html.escape(item['product_name'])} @ {symbol}{item['unit_price']:.2f}</li>" for item in items)
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
     <h2 style="color: #173F35;">Order #{order_id} Confirmed</h2>
@@ -222,12 +261,12 @@ The PET HUB Team
     <strong>Delivery:</strong> {html.escape(delivery_address)}</p>
     <h3>Items:</h3>
     <ul>{items_html}</ul>
-    <p><strong>Total: ₹{total:.2f}</strong></p>
+    <p><strong>Total: {symbol}{total:.2f}</strong></p>
     <p><em>No payment was processed online. Payment will be collected per your selected method.</em></p>
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
 </html>"""
-    return send_email(user_email, subject, body_text, body_html)
+    return send_email(user_email, subject, body_text, body_html, purpose="order_confirmation")
 
 
 def send_order_status_update(
@@ -264,7 +303,7 @@ The PET HUB Team
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
 </html>"""
-    return send_email(user_email, subject, body_text, body_html)
+    return send_email(user_email, subject, body_text, body_html, purpose="order_status")
 
 
 def send_booking_cancellation(
@@ -308,7 +347,7 @@ The PET HUB Team
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
 </html>"""
-    return send_email(user_email, subject, body_text, body_html)
+    return send_email(user_email, subject, body_text, body_html, purpose="booking_cancellation")
 
 
 def send_admin_notification(
@@ -320,4 +359,4 @@ def send_admin_notification(
     if not admin_email:
         logger.debug("ADMIN_EMAIL not configured; skipping admin notification")
         return True
-    return send_email(admin_email, f"[PET HUB Admin] {subject}", message)
+    return send_email(admin_email, f"[PET HUB Admin] {subject}", message, purpose="admin_notification")

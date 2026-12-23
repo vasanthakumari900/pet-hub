@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Access denied | PET HUB{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<section class="section error-page"><div class="container error-card">
+  <span class="section-tag">403</span>
+  <h1>You do not have access to this page</h1>
+  <p>Sign in with the right account, or return to a public page.</p>
+  <div class="error-actions">
+    <a class="btn btn-primary" href="{{ url_for('main.home') }}">Go to home</a>
+    <a class="btn btn-outline" href="{{ url_for('main.login') }}">Sign in</a>
+  </div>
+</div></section>
+{% endblock %}

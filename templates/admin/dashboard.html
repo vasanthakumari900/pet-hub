@@ -11,8 +11,8 @@
     <article><span>Active products</span><strong>{{ stats.products }}</strong><a href="{{ url_for('admin.products') }}">Manage products</a></article>
     <article><span>Orders</span><strong>{{ stats.orders }}</strong><a href="{{ url_for('admin.orders') }}">Manage orders</a></article>
     <article class="{% if stats.low_stock %}admin-stat-warning{% endif %}"><span>Low-stock products</span><strong>{{ stats.low_stock }}</strong><a href="{{ url_for('admin.products') }}">Review stock</a></article>
-    <article><span>Payments received ({{ stats.paid_orders }} orders)</span><strong>₹{{ "%.2f"|format(stats.paid_revenue) }}</strong><a href="{{ url_for('admin.orders') }}">Review payments</a></article>
-    <article><span>Unpaid order request value</span><strong>₹{{ "%.2f"|format(stats.unpaid_value) }}</strong><a href="{{ url_for('admin.orders') }}">View orders</a></article>
+    <article><span>Payments received ({{ stats.paid_orders }} orders)</span><strong>{{ currency_symbol }}{{ "%.2f"|format(stats.paid_revenue) }}</strong><a href="{{ url_for('admin.orders') }}">Review payments</a></article>
+    <article><span>Unpaid order request value</span><strong>{{ currency_symbol }}{{ "%.2f"|format(stats.unpaid_value) }}</strong><a href="{{ url_for('admin.orders') }}">View orders</a></article>
     <article><span>Pending orders</span><strong>{{ stats.pending_orders }}</strong><a href="{{ url_for('admin.orders') }}">View orders</a></article>
 </div>
 
@@ -22,7 +22,7 @@
 </div>
 
 <div class="admin-panel" style="margin-top: 1.5rem;">
-    <h2>Monthly payments received (₹)</h2>
+    <h2>Monthly payments received ({{ currency_symbol }})</h2>
     <p class="muted">Includes only orders that an administrator marked as paid. COD and pickup orders stay unpaid until payment is recorded.</p>
     {% if stats.monthly_sales %}
     <div class="chart-container"><canvas id="monthlySalesChart"></canvas></div>
@@ -101,7 +101,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     return new Date(year, month - 1).toLocaleString('default', { month: 'short', year: 'numeric' });
                 }),
                 datasets: [{
-                    label: 'Payments received (₹)',
+                    label: 'Payments received ({{ currency_symbol }})',
                     data: salesValues,
                     borderColor: '#E8A45B',
                     backgroundColor: 'rgba(232, 164, 91, 0.1)',

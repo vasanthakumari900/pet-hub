@@ -4,46 +4,58 @@
 {% elif policy == "terms" %}
 {% set title="Terms & Conditions" %}
 {% else %}
-{% set title="Refund & Cancellation Policy" %}
+{% set title="Refund, Cancellation & Booking Policy" %}
 {% endif %}
 {% block title %}{{ title }} | PET HUB{% endblock %}
+{% block meta_description %}Read the PET HUB {{ title|lower }}. This template requires review by a qualified legal professional before production launch.{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container"><span class="section-tag">Policies</span><h1>{{ title }}</h1><p>Last updated: 22 December 2026</p></div></section>
+<section class="page-hero"><div class="container"><span class="section-tag">Policies</span><h1>{{ title }}</h1><p>Last updated: 23 December 2026</p></div></section>
 <section class="section"><div class="container editorial-copy">
+  <div class="medical-note"><strong>Legal review required:</strong> this text is a working template that matches how the application works. It has not been approved by a lawyer. The business owner must review it, add registered business details and local legal requirements before launch.</div>
 {% if policy == "privacy" %}
   <h2>Information we collect</h2>
-  <p>PET HUB stores the name, email, phone number and password hash you provide at registration. Pet profiles may include health details, photographs and vaccination records that you choose to enter.</p>
+  <p>PET HUB stores the name, email, phone number and password hash you provide at registration. Pet profiles may include health details, vaccination records and photos that you choose to add. Contact messages store the name, email, phone, subject and message you submit.</p>
   <h2>How we use information</h2>
-  <p>We use your information to operate your account, manage bookings and orders, show reminders and send service notifications. We do not sell personal data.</p>
-  <h2>Who can access records</h2>
-  <p>Pet profiles and health records are visible only to the owning customer through authenticated routes. Administrators can view customer and pet records to manage services and support requests.</p>
-  <h2>Cookies and sessions</h2>
-  <p>The site uses a session cookie to keep you signed in and to protect forms with CSRF tokens. The cookie is HttpOnly and SameSite=Lax.</p>
-  <h2>Data retention and your choices</h2>
-  <p>Contact the business using the contact page to request correction or deletion of your account data. Some booking and order records may be retained where needed for service history.</p>
-  <h2>Security</h2>
-  <p>Passwords are stored as hashes. File uploads are validated by type and size. No method of storage is completely secure, so protect your password and report concerns promptly.</p>
-{% elif policy == "terms" %}
-  <h2>Use of the platform</h2>
-  <p>PET HUB provides pet-care information, booking requests, reservation requests and shop order requests. You must provide accurate information and use the platform lawfully.</p>
-  <h2>Accounts</h2>
-  <p>You are responsible for keeping your login details private. Do not share your account. Administrators may suspend accounts used for abuse or fraud.</p>
-  <h2>Bookings and services</h2>
-  <p>Bookings are requests until the business confirms them. Availability, fees and service details are set by the administrator. Veterinary information on this website is general education and is not a diagnosis or treatment plan.</p>
+  <p>We use your information to run your account, manage pets, process booking requests and shop orders, send service notifications and answer support messages. We do not sell personal data.</p>
+  <h2>Data retention</h2>
+  <p>Account and pet records stay while your account is active. Order and booking records are kept for business and accounting needs. You can ask the business to correct or remove your data through the contact page. The business owner should set a written retention period that matches local law.</p>
+  <h2>Email and privacy-friendly analytics</h2>
+  <p>When SMTP is configured, service emails are sent for verification, password reset, booking and order updates, and reminders. Email delivery logs never include passwords or reset tokens. Optional analytics are disabled unless the administrator configures a site ID, and they do not collect pet health information or form contents.</p>
+  <h2>Veterinary information</h2>
+  <p>Veterinary information on this website is general education and is not a diagnosis or treatment plan. Always contact a qualified veterinarian for your pet.</p>
   <h2>Shop order requests</h2>
   <p>Checkout records an order request only. No online payment is processed unless a real payment gateway is configured and displayed. Payment is collected by the selected method.</p>
   <h2>Content and images</h2>
   <p>Breed photographs are used under the licences listed in the image attribution files. Do not copy or reuse site content without permission.</p>
+{% elif policy == "terms" %}
+  <h2>Using PET HUB</h2>
+  <p>You must give accurate account details and keep your password private. Customer accounts are separate from administrator accounts and cannot grant administrator access.</p>
+  <h2>Bookings and services</h2>
+  <p>Booking requests are recorded with a Pending status until the business confirms them. The business may reschedule or cancel a service for safety, capacity or availability reasons and will update the status in your account.</p>
+  <h2>Pet health disclaimer</h2>
+  <p>Information on this site is general guidance only. It is not a diagnosis, prescription or emergency service. Contact a qualified veterinarian for health problems.</p>
+  <h2>Product information disclaimer</h2>
+  <p>Sample catalog entries are marked clearly. The business must confirm real brands, prices, photographs and stock before selling. Product information is provided by the business and should be checked on the packaging.</p>
+  <h2>Acceptable use</h2>
+  <p>Do not try to access other customers' pets or records, upload malicious files, post abusive reviews or interfere with booking capacity.</p>
+  <h2>Liability</h2>
+  <p>Local law may add consumer rights that cannot be excluded. The business owner must set the final liability wording with legal advice.</p>
 {% else %}
   <h2>Booking cancellations</h2>
   <p>Customers can cancel pending or confirmed clinic appointments, grooming bookings and boarding reservations from their account before service starts. Cancelled bookings free the slot or capacity for other customers.</p>
+  <h2>Shop order cancellation</h2>
+  <p>Customers can cancel an order request from its order detail page while it is still Pending confirmation. After processing starts, contact the business for help. Cancelled orders restore stock once, add a status event and record the reason.</p>
   <h2>Refunds</h2>
   <p>No online payment is collected through this website. Refunds for payments made directly to the business are handled by the business according to the service provided. Contact the business through the contact page for a refund request.</p>
   <h2>Order requests</h2>
   <p>Shop checkout submits an order request. The business will confirm stock and payment on delivery or pickup. If an item cannot be supplied, the order may be cancelled and inventory restored.</p>
-  <h2>Service changes</h2>
-  <p>The business may reschedule or cancel a service for safety, capacity or availability reasons and will update the booking status in your account.</p>
+  <h2>Boarding vaccination requirements</h2>
+  <p>Facilities may require current vaccination records. Missing or expired records are flagged for administrator review before a booking is confirmed.</p>
 {% endif %}
-  <p class="muted">This policy template describes how the application works. The business owner should review it and add registered business details before production launch.</p>
+{% if business_settings and business_settings.service_policy %}
+  <h2>Additional business policy</h2>
+  <p>{{ business_settings.service_policy }}</p>
+{% endif %}
+  <p class="muted">This policy template requires legal review. No legal approval is claimed.</p>
 </div></section>
 {% endblock %}

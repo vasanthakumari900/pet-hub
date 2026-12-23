@@ -12,7 +12,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="form-grid">
           <label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label>
-          <label>Package<select id="grooming-service" name="grooming_service_id" required><option value="">Select a package</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — ₹{{ "%.2f"|format(item.price) }}, {{ item.duration_minutes }} min ({{ item.size_class }})</option>{% endfor %}</select></label>
+          <label>Package<select id="grooming-service" name="grooming_service_id" required><option value="">Select a package</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — {{ currency_symbol }}{{ "%.2f"|format(item.price) }}, {{ item.duration_minutes }} min ({{ item.size_class }})</option>{% endfor %}</select></label>
           <label>Pet size<select name="pet_size" required><option value="">Select size</option>{% for size in ["Small", "Medium", "Large", "Giant"] %}<option>{{ size }}</option>{% endfor %}</select></label>
           {% if providers %}
           <label>Provider<select id="grooming-provider" name="provider_id" required><option value="">Select a provider</option>{% for item in providers %}<option value="{{ item.id }}">{{ item.full_name }}{% if item.bio %} — {{ item.bio }}{% endif %}</option>{% endfor %}</select></label>
@@ -39,6 +39,8 @@
             <form method="post" action="{{ url_for('main.cancel_booking', booking_type='grooming', booking_id=item.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">Cancel booking</button>
             </form>
+            {% elif item.status == "Completed" %}
+            <a class="text-link" href="{{ url_for('main.reviews', target_type='grooming', target_id=item.id) }}">Write a review</a>
             {% endif %}
           </li>
           {% endfor %}

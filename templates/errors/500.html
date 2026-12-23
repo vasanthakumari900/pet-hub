@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Something went wrong | PET HUB{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<section class="section error-page"><div class="container error-card">
+  <span class="section-tag">500</span>
+  <h1>Something went wrong on our side</h1>
+  <p>We could not finish that request. Try again in a moment. No technical details are shown for security.</p>
+  <div class="error-actions">
+    <a class="btn btn-primary" href="{{ url_for('main.home') }}">Go to home</a>
+    <a class="btn btn-outline" href="{{ url_for('main.contact') }}">Contact support</a>
+  </div>
+</div></section>
+{% endblock %}

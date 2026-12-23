@@ -7,8 +7,8 @@
   <h2>Recorded payments</h2>
   <div class="admin-stat-grid">
     <article><span>Paid orders (not cancelled)</span><strong>{{ paid_summary.paid_orders }}</strong></article>
-    <article><span>Payments received</span><strong>₹{{ "%.2f"|format(paid_summary.paid_total) }}</strong></article>
-    <article><span>Unpaid order request value</span><strong>₹{{ "%.2f"|format(paid_summary.unpaid_total) }}</strong></article>
+    <article><span>Payments received</span><strong>{{ currency_symbol }}{{ "%.2f"|format(paid_summary.paid_total) }}</strong></article>
+    <article><span>Unpaid order request value</span><strong>{{ currency_symbol }}{{ "%.2f"|format(paid_summary.unpaid_total) }}</strong></article>
   </div>
   <p class="muted" style="margin-top: .75rem;">Unpaid request value is not revenue. It shows the total of COD and pickup orders for which payment has not yet been recorded.</p>
 </section>
@@ -17,7 +17,7 @@
   <section class="admin-panel"><h2>Clinic appointments by status</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>{% for row in appointment_status %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td></tr>{% else %}<tr><td colspan="2">No appointments.</td></tr>{% endfor %}</tbody></table></div></section>
   <section class="admin-panel"><h2>Grooming bookings by status</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>{% for row in grooming_status %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td></tr>{% else %}<tr><td colspan="2">No grooming bookings.</td></tr>{% endfor %}</tbody></table></div></section>
   <section class="admin-panel"><h2>Boarding reservations by status</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>{% for row in boarding_status %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td></tr>{% else %}<tr><td colspan="2">No reservations.</td></tr>{% endfor %}</tbody></table></div></section>
-  <section class="admin-panel"><h2>Order requests by status (not paid revenue)</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Count</th><th>Request value</th><th>Recorded payments</th></tr></thead><tbody>{% for row in order_status %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td><td>₹{{ "%.2f"|format(row.value) }}</td><td>₹{{ "%.2f"|format(row.paid_value) }}</td></tr>{% else %}<tr><td colspan="4">No orders.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="admin-panel"><h2>Order requests by status (not paid revenue)</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Count</th><th>Request value</th><th>Recorded payments</th></tr></thead><tbody>{% for row in order_status %}<tr><td>{{ row.status }}</td><td>{{ row.count }}</td><td>{{ currency_symbol }}{{ "%.2f"|format(row.value) }}</td><td>{{ currency_symbol }}{{ "%.2f"|format(row.paid_value) }}</td></tr>{% else %}<tr><td colspan="4">No orders.</td></tr>{% endfor %}</tbody></table></div></section>
   <section class="admin-panel"><h2>Top products by units ordered</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>Units</th></tr></thead><tbody>{% for row in top_products %}<tr><td>{{ row.product_name }}</td><td>{{ row.units_sold }}</td></tr>{% else %}<tr><td colspan="2">No order data.</td></tr>{% endfor %}</tbody></table></div></section>
   <section class="admin-panel"><h2>Low stock alerts</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>Stock</th><th>Threshold</th></tr></thead><tbody>{% for row in low_stock %}<tr><td>{{ row.name }}</td><td>{{ row.stock }}</td><td>{{ row.low_stock_threshold }}</td></tr>{% else %}<tr><td colspan="3">No low-stock products.</td></tr>{% endfor %}</tbody></table></div></section>
 </div>

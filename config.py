@@ -67,6 +67,13 @@ class Config:
     MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD")
     MAIL_DEFAULT_SENDER = os.environ.get("MAIL_DEFAULT_SENDER", "noreply@pethub.local")
     MAIL_SUPPRESS_SEND = os.environ.get("MAIL_SUPPRESS_SEND", "false").lower() == "true"
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL")
+
+    # Shared secret for the scheduled reminders endpoint (/tasks/reminders).
+    CRON_SECRET = os.environ.get("CRON_SECRET", "")
+
+    # Optional privacy-friendly analytics (Plausible site ID). Empty disables it.
+    ANALYTICS_SITE_ID = os.environ.get("ANALYTICS_SITE_ID", "")
 
 class DevelopmentConfig(Config):
     """Settings used during local development and testing."""

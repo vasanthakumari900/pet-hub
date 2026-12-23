@@ -80,15 +80,30 @@ def admin_required(view):
             flash("Administrator sign-in is required.", "error")
             return redirect(url_for("admin.login", next=request.path))
         admin = get_db().execute(
-            "SELECT id, email, full_name FROM admins WHERE id = ? AND is_active = 1",
+            "SELECT id, email, full_name, session_version FROM admins WHERE id = ? AND is_active = 1",
             (admin_id,),
         ).fetchone()
-        if not admin:
-            session.pop("admin_id", None)
-            flash("Administrator access is no longer active.", "error")
+        if not admin or session.get("admin_session_version", 0) != admin["session_version"]:
+            session.clear()
+            flash("Administrator access is no longer active. Sign in again.", "error")
             return redirect(url_for("admin.login"))
         return view(*args, **kwargs)
     return wrapped
+
+
+ADMIN_PASSWORD_SPECIAL = re.compile(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>/?]")
+
+
+def _admin_password_problem(password, confirm):
+    if len(password) < 12 or len(password) > 128:
+        return "Password must be 12-128 characters."
+    if not re.search(r"[A-Z]", password) or not re.search(r"[a-z]", password):
+        return "Password must contain uppercase and lowercase letters."
+    if not re.search(r"\d", password) or not ADMIN_PASSWORD_SPECIAL.search(password):
+        return "Password must contain a number and a special character."
+    if password != confirm:
+        return "Passwords do not match."
+    return None
 
 
 @admin_bp.app_context_processor
@@ -97,13 +112,18 @@ def inject_admin_context():
     admin = None
     if admin_id:
         admin = get_db().execute(
-            "SELECT id, email, full_name FROM admins WHERE id = ? AND is_active = 1",
+            "SELECT id, email, full_name, session_version FROM admins WHERE id = ? AND is_active = 1",
             (admin_id,),
         ).fetchone()
+    settings = get_db().execute("SELECT currency FROM business_settings WHERE id = 1").fetchone()
+    from routes import CURRENCY_SYMBOLS
     return {
         "admin_user": admin,
         "admin_csrf_token": admin_csrf_token,
         "csp_nonce": getattr(g, "csp_nonce", ""),
+        "currency_symbol": CURRENCY_SYMBOLS.get(
+            (settings["currency"] if settings else "INR") or "INR", "\u20b9"
+        ),
     }
 
 
@@ -139,6 +159,22 @@ def _image_reference(value):
     return None
 
 
+def _photo_for_form(field, current):
+    """Use an uploaded image when present, otherwise keep the existing URL."""
+    upload = request.files.get(field)
+    if upload and upload.filename:
+        try:
+            uploaded = save_uploaded_image(upload)
+        except StorageError as error:
+            flash(str(error), "error")
+            return None
+        if uploaded:
+            return uploaded
+        flash("Upload a supported image under 5 MB.", "error")
+        return None
+    return current
+
+
 @admin_bp.route("/login", methods=["GET", "POST"])
 def login():
     if session.get("admin_id"):
@@ -163,6 +199,7 @@ def login():
         else:
             session.clear()
             session["admin_id"] = admin["id"]
+            session["admin_session_version"] = admin["session_version"] if "session_version" in admin else 0
             session["csrf_token"] = admin_csrf_token()
             session.permanent = True
             destination = request.args.get("next", "")
@@ -392,7 +429,7 @@ def doctors():
                 specialisations = request.form.get("specialisations", "").strip()
                 clinic_name = request.form.get("clinic_name", "").strip()
                 clinic_address = request.form.get("clinic_address", "").strip()
-                photo_url = _image_reference(request.form.get("photo_url"))
+                photo_url = _photo_for_form("photo_upload", _image_reference(request.form.get("photo_url")))
                 if (
                     len(name) < 2 or len(name) > 120 or not EMAIL_PATTERN.match(email)
                     or len(email) > 200 or len(phone) < 7 or len(phone) > 40 or not specialty
@@ -761,7 +798,7 @@ def grooming_services():
             price = _money(request.form.get("price"))
             duration = _integer(request.form.get("duration_minutes"), 10, 600)
             size_class = request.form.get("size_class", "All sizes").strip() or "All sizes"
-            photo_url = _image_reference(request.form.get("photo_url"))
+            photo_url = _photo_for_form("photo_upload", _image_reference(request.form.get("photo_url")))
             if (
                 not name or len(name) > 120 or len(description) > 1000
                 or price is None or duration is None or len(size_class) > 60 or photo_url is None
@@ -952,8 +989,11 @@ def boarding_facilities():
             description = request.form.get("description", "").strip()
             daily_rate = _money(request.form.get("daily_rate"))
             capacity = _integer(request.form.get("capacity"), 1, 10000)
-            photo_url = _image_reference(request.form.get("photo_url"))
+            photo_url = _photo_for_form("photo_upload", _image_reference(request.form.get("photo_url")))
             vaccination_required = 1 if request.form.get("vaccination_required") else 0
+            required_vaccinations = ", ".join(
+                part.strip() for part in request.form.get("required_vaccinations", "").split(",") if part.strip()
+            )[:300]
             checkin_time = request.form.get("checkin_time", "14:00").strip() or "14:00"
             checkout_time = request.form.get("checkout_time", "11:00").strip() or "11:00"
             if (
@@ -975,11 +1015,13 @@ def boarding_facilities():
                                 UPDATE boarding_facilities
                                 SET name = ?, accommodation_type = ?, description = ?,
                                     daily_rate = ?, capacity = ?, photo_url = ?,
-                                    vaccination_required = ?, checkin_time = ?, checkout_time = ?
+                                    vaccination_required = ?, required_vaccinations = ?,
+                                    checkin_time = ?, checkout_time = ?
                                 WHERE id = ?
                                 """,
                                 (name, accommodation, description, daily_rate, capacity,
-                                 photo_url, vaccination_required, checkin_time, checkout_time, facility_id),
+                                 photo_url, vaccination_required, required_vaccinations,
+                                 checkin_time, checkout_time, facility_id),
                             )
                             log_admin_action(db, "boarding_facility.update", f"Facility #{facility_id}: {name}")
                         else:
@@ -987,11 +1029,13 @@ def boarding_facilities():
                                 """
                                 INSERT INTO boarding_facilities
                                     (name, accommodation_type, description, daily_rate, capacity,
-                                     photo_url, vaccination_required, checkin_time, checkout_time)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     photo_url, vaccination_required, required_vaccinations,
+                                     checkin_time, checkout_time)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                 """,
                                 (name, accommodation, description, daily_rate, capacity,
-                                 photo_url, vaccination_required, checkin_time, checkout_time),
+                                 photo_url, vaccination_required, required_vaccinations,
+                                 checkin_time, checkout_time),
                             )
                             log_admin_action(db, "boarding_facility.create", f"Facility: {name}")
                         db.commit()
@@ -1335,6 +1379,10 @@ def products():
             price = _money(request.form.get("price"))
             stock = _integer(request.form.get("stock"), 0, 1_000_000)
             threshold = _integer(request.form.get("low_stock_threshold"), 0, 1_000_000)
+            sku = request.form.get("sku", "").strip()[:60]
+            discount_percent = _integer(request.form.get("discount_percent") or "0", 0, 90)
+            if discount_percent is None:
+                discount_percent = 0
             featured = int(request.form.get("is_featured") == "1")
             is_sample = int(request.form.get("is_sample") == "1")
             category = db.execute(
@@ -1373,13 +1421,14 @@ def products():
                         """
                         UPDATE products SET name = ?, category = ?, category_id = ?,
                             description = ?, brand = ?, specifications = ?, price = ?, stock = ?,
-                            low_stock_threshold = ?, image_url = ?, is_featured = ?, is_sample = ?
+                            low_stock_threshold = ?, image_url = ?, is_featured = ?, is_sample = ?,
+                            sku = ?, discount_percent = ?
                         WHERE id = ?
                         """,
                         (
                             name, category["name"], category_id, description, brand,
                             specifications, price, stock, threshold, image_url, featured,
-                            is_sample, product_id,
+                            is_sample, sku, discount_percent, product_id,
                         ),
                     )
                     log_admin_action(db, "product.update", f"Product #{product_id}: {name}")
@@ -1388,17 +1437,46 @@ def products():
                         """
                         INSERT INTO products
                             (name, category, category_id, description, brand, specifications,
-                             price, stock, low_stock_threshold, image_url, is_featured, is_sample)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             price, stock, low_stock_threshold, image_url, is_featured, is_sample,
+                             sku, discount_percent)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             name, category["name"], category_id, description, brand,
                             specifications, price, stock, threshold, image_url, featured, is_sample,
+                            sku, discount_percent,
                         ),
                     )
                     log_admin_action(db, "product.create", f"Product: {name}")
                 db.commit()
                 flash("Product saved.", "success")
+        elif action == "add_image" and product_id:
+            image_file = request.files.get("gallery_upload")
+            try:
+                uploaded = save_uploaded_image(image_file)
+            except StorageError as error:
+                uploaded = None
+                flash(str(error), "error")
+            if uploaded:
+                db.execute(
+                    "INSERT INTO product_images (product_id, image_url) VALUES (?, ?)",
+                    (product_id, uploaded),
+                )
+                log_admin_action(db, "product.image_add", f"Product #{product_id}")
+                db.commit()
+                flash("Gallery image added.", "success")
+            elif image_file and image_file.filename:
+                flash("Upload a supported image file under 5 MB.", "error")
+        elif action == "remove_image" and product_id:
+            image_id = _integer(request.form.get("image_id"), 1)
+            if image_id:
+                db.execute(
+                    "DELETE FROM product_images WHERE id = ? AND product_id = ?",
+                    (image_id, product_id),
+                )
+                log_admin_action(db, "product.image_remove", f"Product #{product_id}, image #{image_id}")
+                db.commit()
+                flash("Gallery image removed.", "success")
         else:
             flash("Invalid product action.", "error")
         return redirect(url_for("admin.products"))
@@ -1457,8 +1535,12 @@ def products():
     categories_list = db.execute(
         "SELECT id, name FROM product_categories WHERE is_active = 1 ORDER BY name"
     ).fetchall()
+    gallery_rows = db.execute(
+        "SELECT * FROM product_images ORDER BY product_id, id"
+    ).fetchall()
     return render_template(
         "admin/products.html",
+        product_images=gallery_rows,
         products=products_list,
         categories=categories_list,
         query=query,
@@ -1638,12 +1720,41 @@ def business_settings():
         business_description = request.form.get("business_description", "").strip()
         facebook_url = request.form.get("facebook_url", "").strip()
         instagram_url = request.form.get("instagram_url", "").strip()
+        currency = request.form.get("currency", "INR").strip().upper()
+        time_zone = request.form.get("time_zone", "UTC").strip() or "UTC"
+        service_policy = request.form.get("service_policy", "").strip()[:5000]
+        from routes import CURRENCY_SYMBOLS
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(time_zone)
+            valid_zone = True
+        except Exception:
+            valid_zone = False
+        current_row = db.execute("SELECT logo_url FROM business_settings WHERE id = 1").fetchone()
+        logo_url = current_row["logo_url"] if current_row and "logo_url" in current_row.keys() else None
+        logo_file = request.files.get("logo_upload")
+        if logo_file and logo_file.filename:
+            try:
+                uploaded_logo = save_uploaded_image(logo_file)
+            except StorageError as error:
+                uploaded_logo = None
+                flash(str(error), "error")
+                return redirect(url_for("admin.business_settings"))
+            if uploaded_logo:
+                logo_url = uploaded_logo
+            else:
+                flash("Upload a supported logo image under 5 MB.", "error")
+                return redirect(url_for("admin.business_settings"))
         social_ok = all(
             (not url) or (url.startswith("https://") and len(url) <= 200 and " " not in url)
             for url in (facebook_url, instagram_url)
         )
 
-        if not social_ok:
+        if currency not in CURRENCY_SYMBOLS:
+            flash("Choose a supported currency.", "error")
+        elif not valid_zone:
+            flash("Enter a valid time zone name such as Asia/Kolkata or UTC.", "error")
+        elif not social_ok:
             flash("Social links must be full https:// addresses.", "error")
         elif not business_name:
             flash("Business name is required.", "error")
@@ -1667,6 +1778,10 @@ def business_settings():
                     business_description = ?,
                     facebook_url = ?,
                     instagram_url = ?,
+                    currency = ?,
+                    time_zone = ?,
+                    logo_url = ?,
+                    service_policy = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = 1
                 """,
@@ -1675,12 +1790,16 @@ def business_settings():
                     business_address or None,
                     contact_phone or None,
                     business_email or None,
-                    working_days or None,
-                    opening_hours or None,
-                    closing_hours or None,
+                    working_days,
+                    opening_hours,
+                    closing_hours,
                     business_description or None,
                     facebook_url or "",
                     instagram_url or "",
+                    currency,
+                    time_zone,
+                    logo_url,
+                    service_policy or None,
                 ),
             )
             log_admin_action(db, "business_settings.update", "Business settings changed")
@@ -1831,7 +1950,7 @@ def grooming_providers():
         elif action == "save":
             full_name = request.form.get("full_name", "").strip()
             bio = request.form.get("bio", "").strip()
-            photo_url = _image_reference(request.form.get("photo_url"))
+            photo_url = _photo_for_form("photo_upload", _image_reference(request.form.get("photo_url")))
             if (
                 len(full_name) < 2 or len(full_name) > 120 or len(bio) > 1000
                 or photo_url is None
@@ -1904,6 +2023,43 @@ def grooming_providers():
     )
 
 
+@admin_bp.route("/account", methods=["GET", "POST"])
+@admin_required
+def account():
+    db = get_db()
+    if request.method == "POST":
+        if not valid_admin_csrf():
+            abort(403)
+        current = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        confirm = request.form.get("confirm_password", "")
+        admin = db.execute(
+            "SELECT * FROM admins WHERE id = ?", (session["admin_id"],)
+        ).fetchone()
+        problem = _admin_password_problem(new, confirm)
+        if not admin or not check_password_hash(admin["password_hash"], current):
+            flash("Current password is incorrect.", "error")
+        elif problem:
+            flash(problem, "error")
+        elif new == current:
+            flash("Choose a new password that differs from the current one.", "error")
+        else:
+            db.execute(
+                "UPDATE admins SET password_hash = ?, session_version = session_version + 1 "
+                "WHERE id = ?",
+                (generate_password_hash(new), admin["id"]),
+            )
+            log_admin_action(db, "admin.password_change", f"Admin #{admin['id']}")
+            db.commit()
+            session.clear()
+            flash("Password changed. Sign in again with the new password.", "success")
+            return redirect(url_for("admin.login"))
+    admin = db.execute(
+        "SELECT id, email, full_name FROM admins WHERE id = ?", (session["admin_id"],)
+    ).fetchone()
+    return render_template("admin/account.html", admin=admin)
+
+
 def register_admin_cli(app):
     @app.cli.command("provision-admin")
     def provision_admin():
@@ -1936,6 +2092,35 @@ def register_admin_cli(app):
             db.rollback()
             raise click.ClickException("An administrator with that email already exists.") from exc
         click.echo(f"Administrator provisioned: {email}")
+
+    @app.cli.command("reset-admin-password")
+    @click.option("--email", prompt="Administrator email")
+    def reset_admin_password(email):
+        """Reset an administrator password with hidden prompts."""
+        with app.app_context():
+            db = get_db()
+            admin = db.execute(
+                "SELECT * FROM admins WHERE email = ?", (email.strip().lower(),)
+            ).fetchone()
+            if not admin:
+                raise click.ClickException("No administrator with that email exists.")
+            password = click.prompt(
+                "New administrator password", hide_input=True, confirmation_prompt=True
+            )
+            problem = _admin_password_problem(password, password)
+            if problem:
+                raise click.ClickException(problem)
+            db.execute(
+                "UPDATE admins SET password_hash = ?, session_version = session_version + 1 "
+                "WHERE id = ?",
+                (generate_password_hash(password), admin["id"]),
+            )
+            db.execute(
+                "INSERT INTO admin_audit_log (admin_id, action, details) VALUES (?, ?, ?)",
+                (None, "admin.password_reset_cli", f"Admin #{admin['id']}"),
+            )
+            db.commit()
+        click.echo("Administrator password reset. All existing admin sessions are invalid.")
 
     @app.cli.command("check-database")
     def check_database():

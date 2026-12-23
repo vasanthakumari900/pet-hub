@@ -3,22 +3,24 @@
 {% block admin_content %}
 <div class="admin-page-heading"><div><span class="section-tag">Grooming studio</span><h1>Providers &amp; working hours</h1><p>Slots are generated from provider working hours. Overlapping or double bookings are rejected.</p></div></div>
 <section class="admin-panel"><h2>Add provider</h2>
-<form class="admin-form-grid" method="post">
+<form class="admin-form-grid" method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save">
     <label>Full name<input name="full_name" required maxlength="120"></label>
     <label>Short bio<input name="bio" maxlength="1000"></label>
     <label>Photo URL<input name="photo_url" maxlength="500"></label>
+    <label>Or upload photo (PNG, JPEG, GIF or WebP, under 5 MB)<input type="file" name="photo_upload" accept="image/png,image/jpeg,image/gif,image/webp"></label>
     <button class="btn btn-primary">Add provider</button>
 </form>
 </section>
 <section class="admin-panel"><h2>Provider records</h2>
 {% for provider in providers %}
 <article class="admin-record">
-    <form class="admin-form-grid" method="post">
+    <form class="admin-form-grid" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="provider_id" value="{{ provider.id }}">
         <label>Name<input name="full_name" value="{{ provider.full_name }}" required maxlength="120"></label>
         <label>Bio<input name="bio" value="{{ provider.bio or '' }}" maxlength="1000"></label>
         <label>Photo URL<input name="photo_url" value="{{ provider.photo_url or '' }}" maxlength="500"></label>
+    <label>Or upload photo (PNG, JPEG, GIF or WebP, under 5 MB)<input type="file" name="photo_upload" accept="image/png,image/jpeg,image/gif,image/webp"></label>
         <button class="btn btn-outline btn-sm">Save</button>
     </form>
     <form method="post" class="admin-action-form"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="provider_id" value="{{ provider.id }}"><span class="status-pill">{{ "Active" if provider.is_active else "Inactive" }}</span><button class="btn btn-sm btn-outline">{{ "Deactivate" if provider.is_active else "Activate" }}</button></form>
