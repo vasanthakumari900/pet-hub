@@ -1,7 +1,7 @@
 {% extends "admin/shell.html" %}
 {% block title %}Orders | PET HUB Admin{% endblock %}
 {% block admin_content %}
-<div class="admin-page-heading"><div><span class="section-tag">Pet shop</span><h1>Orders</h1><p>COD and shop/clinic pickup only; no online payment is collected.</p></div></div>
+<div class="admin-page-heading"><div><span class="section-tag">Pet shop</span><h1>Orders</h1><p>COD and shop/clinic pickup only; no online payment is collected. Mark an order as Paid only after the business receives the money.</p></div></div>
 <form class="filter-bar" method="get" style="grid-template-columns: 1fr 180px 160px auto;">
     <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Customer name, email, order ID"></label>
     <label><span>Status</span><select name="status"><option value="">All</option>{% for status in statuses %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
@@ -15,7 +15,7 @@
     <button class="btn btn-primary" type="submit">Apply</button>
 </form>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Total / payment</th><th>Delivery / pickup</th><th>Status</th></tr></thead><tbody>
-{% for item in orders %}<tr><td>#{{ item.id }}<small>{{ item.created_at }}</small></td><td>{{ item.customer_name }}<small>{{ item.customer_email }}</small></td><td>₹{{ "%.2f"|format(item.total) }}<small>{{ item.payment_method }}</small></td><td>{{ item.delivery_address }}</td><td><form class="admin-status-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="order_id" value="{{ item.id }}"><select name="status">{% for status in statuses %}<option {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select><button class="btn btn-primary btn-sm">Update</button></form></td></tr>{% else %}<tr><td colspan="5">No orders.</td></tr>{% endfor %}
+{% for item in orders %}<tr><td>#{{ item.id }}<small>{{ item.created_at }}</small></td><td>{{ item.customer_name }}<small>{{ item.customer_email }}</small></td><td>₹{{ "%.2f"|format(item.total) }}<small>{{ item.payment_method }} · {{ item.payment_status }}{% if item.paid_at %} ({{ item.paid_at[:16] }}){% endif %}</small></td><td>{{ item.delivery_address }}</td><td><form class="admin-status-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="order_id" value="{{ item.id }}"><select name="status">{% for status in statuses %}<option {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select><select name="payment_status"><option value="Unpaid" {% if item.payment_status != 'Paid' %}selected{% endif %}>Unpaid</option><option value="Paid" {% if item.payment_status == 'Paid' %}selected{% endif %}>Paid</option></select><button class="btn btn-primary btn-sm">Update</button></form></td></tr>{% else %}<tr><td colspan="5">No orders.</td></tr>{% endfor %}
 </tbody></table></div>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Order pages">

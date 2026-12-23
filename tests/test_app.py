@@ -155,7 +155,7 @@ def test_breed_and_care_editorial_pages_and_images(client):
     }:
         response = client.get("/static/" + image)
         assert response.status_code == 200, image
-        assert response.mimetype == "image/jpeg"
+        assert response.mimetype in {"image/jpeg", "image/webp"}
 
 
 def test_production_requires_secret_and_unknown_config_rejected(monkeypatch):

@@ -13,21 +13,40 @@
     </select></label>
     <button class="btn btn-primary" type="submit">Apply</button>
 </form>
-<section class="admin-panel"><h2>Add package</h2><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><label>Name<input name="name" required></label><label>Price<input name="price" type="number" min="0" step="0.01" required></label><label>Duration (minutes)<input name="duration_minutes" type="number" min="10" max="600" value="60" required></label><label>Description<input name="description"></label><button class="btn btn-primary">Add package</button></form></section>
-<section class="admin-panel"><h2>Packages</h2>{% for item in services %}<div class="admin-record"><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="service_id" value="{{ item.id }}"><label>Name<input name="name" value="{{ item.name }}" required></label><label>Price<input name="price" type="number" min="0" step="0.01" value="{{ item.price }}" required></label><label>Duration<input name="duration_minutes" type="number" min="10" max="600" value="{{ item.duration_minutes }}" required></label><label>Description<input name="description" value="{{ item.description }}"></label><button class="btn btn-outline btn-sm">Save</button></form><form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="service_id" value="{{ item.id }}"><button class="text-button">{{ "Deactivate" if item.is_active else "Activate" }}</button></form></div>{% else %}<p>No packages configured.</p>{% endfor %}</section>
+<section class="admin-panel"><h2>Add package</h2>
+<form class="admin-form-grid" method="post">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save">
+    <label>Name<input name="name" required maxlength="120"></label>
+    <label>Price<input name="price" type="number" min="0" step="0.01" required></label>
+    <label>Duration (minutes)<input name="duration_minutes" type="number" min="10" max="600" value="60" required></label>
+    <label>Size class<select name="size_class">{% for size in ["All sizes", "Small", "Medium", "Large", "Giant"] %}<option>{{ size }}</option>{% endfor %}</select></label>
+    <label>Photo URL<input name="photo_url" maxlength="500"></label>
+    <label>Description<input name="description" maxlength="1000"></label>
+    <button class="btn btn-primary">Add package</button>
+</form>
+</section>
+<section class="admin-panel"><h2>Packages</h2>
+{% for item in services %}
+<div class="admin-record">
+    <form class="admin-form-grid" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="service_id" value="{{ item.id }}">
+        <label>Name<input name="name" value="{{ item.name }}" required maxlength="120"></label>
+        <label>Price<input name="price" type="number" min="0" step="0.01" value="{{ item.price }}" required></label>
+        <label>Duration<input name="duration_minutes" type="number" min="10" max="600" value="{{ item.duration_minutes }}" required></label>
+        <label>Size class<input name="size_class" value="{{ item.size_class or 'All sizes' }}" maxlength="60"></label>
+        <label>Photo URL<input name="photo_url" value="{{ item.photo_url or '' }}" maxlength="500"></label>
+        <label>Description<input name="description" value="{{ item.description }}" maxlength="1000"></label>
+        <button class="btn btn-outline btn-sm">Save</button>
+    </form>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="service_id" value="{{ item.id }}"><button class="text-button">{{ "Deactivate" if item.is_active else "Activate" }}</button></form>
+</div>
+{% else %}<p>No packages configured.</p>{% endfor %}
+</section>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Grooming package pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('admin.grooming_services', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('admin.grooming_services', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} packages)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('admin.grooming_services', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('admin.grooming_services', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="Pet product photo coming soon">
+  <rect width="800" height="600" fill="#F4F1E8"/>
+  <circle cx="400" cy="290" r="150" fill="#E1E8DC"/>
+  <g fill="#173F35">
+    <path d="M400 300c-46 0-84 36-84 78 0 28 22 48 50 48 15 0 26-6 34-6s19 6 34 6c28 0 50-20 50-48 0-42-38-78-84-78z"/>
+    <circle cx="308" cy="246" r="34"/>
+    <circle cx="364" cy="186" r="38"/>
+    <circle cx="436" cy="186" r="38"/>
+    <circle cx="492" cy="246" r="34"/>
+  </g>
+  <text x="400" y="510" text-anchor="middle" font-family="Arial, sans-serif" font-size="26" fill="#5C6B63">Photo coming soon</text>
+</svg>

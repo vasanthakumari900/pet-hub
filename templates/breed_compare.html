@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Compare Pet Breeds | PET HUB{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container"><span class="section-tag">Breed comparison</span><h1>Compare breeds side by side</h1><p>Select up to four breeds and compare size, lifespan, grooming and care needs.</p></div></section>
+<section class="section"><div class="container">
+<form class="form-card" method="get">
+  <div class="form-grid">
+    <label class="form-grid-wide">Select breeds (hold Ctrl or Cmd to select more than one)
+      <select name="breed" multiple size="8">
+        {% for item in all_breeds %}<option value="{{ item.slug }}" {% if item in selected %}selected{% endif %}>{{ item.name }} ({{ item.category|title }})</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <button class="btn btn-primary" type="submit">Compare selected breeds</button>
+</form>
+{% if selected %}
+<div class="table-wrap">
+<table class="compare-table">
+  <thead><tr><th>Feature</th>{% for item in selected %}<th><img src="{{ url_for('static', filename=item.image) }}" alt="{{ item.alt }}" width="800" height="600" loading="lazy"><br>{{ item.name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    <tr><th>Species</th>{% for item in selected %}<td>{{ item.category|title }}</td>{% endfor %}</tr>
+    <tr><th>Origin</th>{% for item in selected %}<td>{{ item.origin }}</td>{% endfor %}</tr>
+    <tr><th>Size</th>{% for item in selected %}<td>{{ item.size }}</td>{% endfor %}</tr>
+    <tr><th>Weight</th>{% for item in selected %}<td>{{ item.weight_range }}</td>{% endfor %}</tr>
+    <tr><th>Height</th>{% for item in selected %}<td>{{ item.height_range }}</td>{% endfor %}</tr>
+    <tr><th>Lifespan</th>{% for item in selected %}<td>{{ item.lifespan }}</td>{% endfor %}</tr>
+    <tr><th>Temperament</th>{% for item in selected %}<td>{{ item.temperament }}</td>{% endfor %}</tr>
+    <tr><th>Grooming</th>{% for item in selected %}<td>{{ item.grooming }}</td>{% endfor %}</tr>
+    <tr><th>Exercise</th>{% for item in selected %}<td>{{ item.exercise }}</td>{% endfor %}</tr>
+    <tr><th>Health notes</th>{% for item in selected %}<td>{{ item.health }}</td>{% endfor %}</tr>
+  </tbody>
+</table>
+</div>
+{% elif selected is defined and not selected %}
+<div class="empty-state"><h3>No breeds selected</h3><p>Choose one or more breeds above.</p></div>
+{% endif %}
+</div></section>
+{% endblock %}

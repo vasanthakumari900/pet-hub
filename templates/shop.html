@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Pet Shop{% endblock %}
+{% block title %}Pet Shop | PET HUB{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container"><span class="section-tag">Pet shop</span><h1>Everyday essentials for happy pets</h1><p>Quality food, treats, toys and accessories selected for daily use.</p></div></section>
+<section class="page-hero"><div class="container"><span class="section-tag">Pet shop</span><h1>Everyday essentials for happy pets</h1><p>Browse by category and price, save items to your wishlist and submit an order request.</p></div></section>
 <section class="section"><div class="container">
-<div class="medical-note">Sample catalog and prices for demonstration. Checkout records an order request only; no payment is processed.</div>
-<form class="filter-bar" method="get">
-  <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Search products"></label>
+<div class="medical-note">Some catalog entries may be marked as sample items. Order requests do not take online payment; payment is collected on delivery or at pickup. Administrators replace sample items with real brands, prices and photos.</div>
+<form class="filter-bar" method="get" role="search" aria-label="Filter products">
+  <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Search products or brands"></label>
   <label><span>Category</span><select name="category"><option value="">All categories</option>{% for item in categories %}<option value="{{ item.category }}" {% if category == item.category %}selected{% endif %}>{{ item.category }}</option>{% endfor %}</select></label>
+  <label><span>Min price (₹)</span><input name="min_price" type="number" min="0" step="1" value="{{ min_price }}"></label>
+  <label><span>Max price (₹)</span><input name="max_price" type="number" min="0" step="1" value="{{ max_price }}"></label>
   <label><span>Sort by</span><select name="sort">
     <option value="featured" {% if sort == 'featured' %}selected{% endif %}>Featured first</option>
     <option value="name_asc" {% if sort == 'name_asc' %}selected{% endif %}>Name (A–Z)</option>
@@ -17,20 +19,41 @@
   </select></label>
   <button class="btn btn-primary" type="submit">Filter</button>
 </form>
-<div class="cards-grid three-cols">{% for product in products %}<article class="product-card"><a href="{{ url_for('main.product_detail', product_id=product.id) }}"><div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;">{% else %}{{ product.category[0] }}{% endif %}</div><span class="category-pill">{{ product.category }}</span><h3>{{ product.name }}</h3></a><p>{{ product.description }}</p><div class="product-meta"><strong>₹{{ "%.0f"|format(product.price) }}</strong><span>{{ product.stock }} in stock</span></div>{% if current_user %}<form method="post" action="{{ url_for('main.add_to_cart') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}"><button class="btn btn-primary btn-full" type="submit" {% if product.stock < 1 %}disabled{% endif %}>Add to cart</button></form>{% else %}<a class="btn btn-outline btn-full" href="{{ url_for('main.login') }}">Log in to buy</a>{% endif %}</article>{% else %}<div class="empty-state"><h3>No products found</h3><p>Try another search or category.</p></div>{% endfor %}</div>
+<div class="cards-grid three-cols">
+{% for product in products %}
+<article class="product-card">
+  <a href="{{ url_for('main.product_detail', product_id=product.id) }}">
+    <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon" loading="lazy">{% endif %}</div>
+    <span class="category-pill">{{ product.category }}</span>
+    <h3>{{ product.name }}</h3>
+  </a>
+  <p>{{ product.description }}</p>
+  {% if product.brand %}<p class="muted">Brand: {{ product.brand }}</p>{% endif %}
+  {% if product.is_sample %}<p class="sample-note">Sample item — confirm real price and stock before ordering.</p>{% endif %}
+  <div class="product-meta"><strong>₹{{ "%.0f"|format(product.price) }}</strong><span>{{ product.stock }} in stock</span></div>
+  {% if current_user %}
+  <form method="post" action="{{ url_for('main.add_to_cart') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
+    <button class="btn btn-primary btn-full" type="submit" {% if product.stock < 1 %}disabled{% endif %}>Add to cart</button>
+  </form>
+  <form method="post" action="{{ url_for('main.toggle_wishlist') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <button class="btn btn-outline btn-full btn-sm" type="submit">Toggle wishlist</button>
+  </form>
+  {% else %}
+  <a class="btn btn-outline btn-full" href="{{ url_for('main.login') }}">Log in to buy</a>
+  {% endif %}
+</article>
+{% else %}
+<div class="empty-state"><h3>No products found</h3><p>Try another search, category or price range.</p></div>
+{% endfor %}
+</div>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Product pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('main.shop', q=query, category=category, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('main.shop', q=query, category=category, min_price=min_price, max_price=max_price, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} products)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('main.shop', q=query, category=category, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('main.shop', q=query, category=category, min_price=min_price, max_price=max_price, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 </div></section>

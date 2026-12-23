@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest>=7.0
+# Optional: used only by tools/browser_check.py for end-to-end browser checks.
+playwright>=1.40

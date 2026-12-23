@@ -1,0 +1,43 @@
+{% extends "admin/shell.html" %}
+{% block title %}Grooming providers | PET HUB Admin{% endblock %}
+{% block admin_content %}
+<div class="admin-page-heading"><div><span class="section-tag">Grooming studio</span><h1>Providers &amp; working hours</h1><p>Slots are generated from provider working hours. Overlapping or double bookings are rejected.</p></div></div>
+<section class="admin-panel"><h2>Add provider</h2>
+<form class="admin-form-grid" method="post">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save">
+    <label>Full name<input name="full_name" required maxlength="120"></label>
+    <label>Short bio<input name="bio" maxlength="1000"></label>
+    <label>Photo URL<input name="photo_url" maxlength="500"></label>
+    <button class="btn btn-primary">Add provider</button>
+</form>
+</section>
+<section class="admin-panel"><h2>Provider records</h2>
+{% for provider in providers %}
+<article class="admin-record">
+    <form class="admin-form-grid" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="provider_id" value="{{ provider.id }}">
+        <label>Name<input name="full_name" value="{{ provider.full_name }}" required maxlength="120"></label>
+        <label>Bio<input name="bio" value="{{ provider.bio or '' }}" maxlength="1000"></label>
+        <label>Photo URL<input name="photo_url" value="{{ provider.photo_url or '' }}" maxlength="500"></label>
+        <button class="btn btn-outline btn-sm">Save</button>
+    </form>
+    <form method="post" class="admin-action-form"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="provider_id" value="{{ provider.id }}"><span class="status-pill">{{ "Active" if provider.is_active else "Inactive" }}</span><button class="btn btn-sm btn-outline">{{ "Deactivate" if provider.is_active else "Activate" }}</button></form>
+    <form class="admin-form-grid admin-schedule-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="add_availability"><input type="hidden" name="provider_id" value="{{ provider.id }}">
+        <label>Weekday<select name="weekday">{% for day in weekdays %}<option value="{{ loop.index0 }}">{{ day }}</option>{% endfor %}</select></label>
+        <label>Opens<input type="time" name="opens_at" required></label>
+        <label>Closes<input type="time" name="closes_at" required></label>
+        <label>Slot length (min)<input type="number" name="slot_minutes" value="30" min="10" max="240" required></label>
+        <button class="btn btn-primary btn-sm">Add hours</button>
+    </form>
+    <ul class="admin-schedule-list">
+        {% for item in availability if item.provider_id == provider.id %}
+        <li>{{ weekdays[item.weekday] }} · {{ item.opens_at }}–{{ item.closes_at }} · {{ item.slot_minutes }} min
+            <form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="remove_availability"><input type="hidden" name="provider_id" value="{{ provider.id }}"><input type="hidden" name="availability_id" value="{{ item.id }}"><button class="text-button">Remove</button></form>
+        </li>
+        {% endfor %}
+    </ul>
+</article>
+{% else %}<p class="muted">No grooming providers configured yet.</p>{% endfor %}
+</section>
+{% endblock %}

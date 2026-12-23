@@ -46,6 +46,14 @@
             <textarea name="business_description" rows="4">{{ settings.business_description or '' }}</textarea>
         </label>
 
+        <label>Facebook URL (optional, https://)
+            <input name="facebook_url" type="url" value="{{ settings.facebook_url or '' }}" maxlength="200" placeholder="https://facebook.com/...">
+        </label>
+
+        <label>Instagram URL (optional, https://)
+            <input name="instagram_url" type="url" value="{{ settings.instagram_url or '' }}" maxlength="200" placeholder="https://instagram.com/...">
+        </label>
+
         <button class="btn btn-primary" style="grid-column: 1 / -1;">Save Settings</button>
     </form>
 </section>

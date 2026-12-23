@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Customer Reviews | PET HUB{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container"><span class="section-tag">Customer reviews</span><h1>Real feedback from pet parents</h1><p>Signed-in customers can submit a review. Reviews appear only after an administrator approves them.</p></div></section>
+<section class="section"><div class="container">
+  <div class="two-col">
+    <div>
+      <h2>Published reviews</h2>
+      {% if approved %}
+      <div class="cards-grid two-cols">
+        {% for review in approved %}
+        <article class="info-card">
+          <p class="review-stars" aria-label="{{ review.rating }} out of 5 stars">{{ '★' * review.rating }}{{ '☆' * (5 - review.rating) }}</p>
+          <h3>{{ review.title or 'Customer review' }}</h3>
+          <p>{{ review.body }}</p>
+          <p class="muted">— {{ review.reviewer }}, {{ review.created_at[:10] }}</p>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty-state"><h3>No approved reviews yet</h3><p>No invented testimonials are shown.</p></div>{% endif %}
+    </div>
+    <div class="form-card">
+      <h2>Write a review</h2>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <label>Rating<select name="rating" required><option value="">Select</option>{% for value in [5,4,3,2,1] %}<option value="{{ value }}">{{ value }} star{{ 's' if value != 1 }}</option>{% endfor %}</select></label>
+          <label>Title<input name="title" maxlength="120"></label>
+          <label class="form-grid-wide">Your review<textarea name="body" required minlength="10" maxlength="2000" rows="4"></textarea></label>
+        </div>
+        <button class="btn btn-primary" type="submit">Submit for moderation</button>
+      </form>
+      {% if my_reviews %}
+      <h3>Your submissions</h3>
+      <ul class="compact-list">
+        {% for review in my_reviews %}<li><strong>{{ review.title or 'Review' }} · {{ review.rating }}/5</strong><span>{{ review.status }} · {{ review.created_at }}</span></li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+  </div>
+</div></section>
+{% endblock %}

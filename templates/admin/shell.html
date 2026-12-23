@@ -2,9 +2,7 @@
 {% block page %}
 <header class="admin-topbar">
     <div style="display: flex; align-items: center; gap: 1rem;">
-        <button class="admin-mobile-toggle" id="admin-mobile-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
-            ☰
-        </button>
+        <button class="admin-mobile-toggle" id="admin-mobile-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false">☰</button>
         <a class="admin-brand" href="{{ url_for('admin.dashboard') }}">PET HUB <span>ADMIN</span></a>
     </div>
     <div><span>{{ admin_user.full_name }}</span><form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><button type="submit">Sign out</button></form></div>
@@ -12,11 +10,13 @@
 <div class="admin-layout">
     <aside class="admin-sidebar" id="admin-sidebar" aria-label="Administrator navigation">
         <a href="{{ url_for('admin.dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('admin.reports') }}">Reports</a>
         <a href="{{ url_for('admin.business_settings') }}">Business settings</a>
         <a href="{{ url_for('admin.customers') }}">Customers &amp; pets</a>
         <a href="{{ url_for('admin.doctors') }}">Doctors &amp; availability</a>
         <a href="{{ url_for('admin.clinic_services') }}">Clinic services</a>
         <a href="{{ url_for('admin.appointments') }}">Appointments</a>
+        <a href="{{ url_for('admin.grooming_providers') }}">Grooming providers</a>
         <a href="{{ url_for('admin.grooming_services') }}">Grooming packages</a>
         <a href="{{ url_for('admin.grooming_bookings') }}">Grooming bookings</a>
         <a href="{{ url_for('admin.boarding_facilities') }}">Boarding facilities</a>
@@ -24,12 +24,15 @@
         <a href="{{ url_for('admin.categories') }}">Product categories</a>
         <a href="{{ url_for('admin.products') }}">Products &amp; stock</a>
         <a href="{{ url_for('admin.orders') }}">Orders</a>
+        <a href="{{ url_for('admin.messages') }}">Contact messages</a>
+        <a href="{{ url_for('admin.reviews') }}">Reviews moderation</a>
+        <a href="{{ url_for('admin.audit_log') }}">Audit log</a>
     </aside>
     <main class="admin-content">
         {% block admin_content %}{% endblock %}
     </main>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', () => {
     const toggle = document.getElementById('admin-mobile-toggle');
     const sidebar = document.getElementById('admin-sidebar');
@@ -39,7 +42,6 @@ document.addEventListener('DOMContentLoaded', () => {
             toggle.setAttribute('aria-expanded', String(isOpen));
             toggle.textContent = isOpen ? '✕' : '☰';
         });
-        // Close sidebar when a link is clicked
         sidebar.querySelectorAll('a').forEach(link => {
             link.addEventListener('click', () => {
                 if (sidebar.classList.contains('open')) {

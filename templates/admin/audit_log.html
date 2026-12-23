@@ -1,0 +1,9 @@
+{% extends "admin/shell.html" %}
+{% block title %}Audit log | PET HUB Admin{% endblock %}
+{% block admin_content %}
+<div class="admin-page-heading"><div><span class="section-tag">Security</span><h1>Admin audit log</h1><p>Recent sensitive administrative actions.</p></div></div>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>When</th><th>Administrator</th><th>Action</th><th>Details</th></tr></thead><tbody>
+{% for item in entries %}<tr><td>{{ item.created_at }}</td><td>{{ item.admin_email or 'Unknown' }}</td><td>{{ item.action }}</td><td>{{ item.details }}</td></tr>
+{% else %}<tr><td colspan="4">No audit entries yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

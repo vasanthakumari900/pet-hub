@@ -40,7 +40,10 @@ class Config:
     # True when the database lives on a temporary disk (serverless hosting)
     DATABASE_IS_TEMPORARY = bool(VERCEL and not DATABASE_URL)
     MAX_CONTENT_LENGTH = 6 * 1024 * 1024
-    UPLOADS_ENABLED = not bool(os.environ.get("VERCEL"))
+    BLOB_READ_WRITE_TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN")
+    UPLOADS_ENABLED = bool(os.environ.get("BLOB_READ_WRITE_TOKEN")) or not bool(
+        os.environ.get("VERCEL")
+    )
     UPLOAD_ROOT = os.environ.get(
         "UPLOAD_ROOT", os.path.join(BASE_DIR, "instance", "uploads")
     )

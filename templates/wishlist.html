@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Wishlist | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container">
+  <div class="dashboard-header"><div><span class="section-tag">Saved items</span><h1>My wishlist</h1></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Visit shop</a></div>
+  {% if items %}
+  <div class="cards-grid three-cols">
+    {% for product in items %}
+    <article class="product-card">
+      <a href="{{ url_for('main.product_detail', product_id=product.id) }}">
+        <div class="product-art">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ product.name }} photo coming soon" loading="lazy">{% endif %}</div>
+        <span class="category-pill">{{ product.category_name or product.category }}</span>
+        <h3>{{ product.name }}</h3>
+      </a>
+      <p>{{ product.description }}</p>
+      <div class="product-meta"><strong>₹{{ "%.2f"|format(product.price) }}</strong><span>{{ product.stock }} in stock</span></div>
+      <form method="post" action="{{ url_for('main.toggle_wishlist') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
+        <input type="hidden" name="next" value="{{ url_for('main.wishlist') }}">
+        <button class="btn btn-outline btn-full btn-sm" type="submit">Remove from wishlist</button>
+      </form>
+      <form method="post" action="{{ url_for('main.add_to_cart') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ product.id }}">
+        <button class="btn btn-primary btn-full" type="submit" {% if product.stock < 1 %}disabled{% endif %}>Add to cart</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state large"><h3>Your wishlist is empty</h3><p>Use the wishlist button on any product to save it here.</p><a class="btn btn-primary" href="{{ url_for('main.shop') }}">Visit shop</a></div>
+  {% endif %}
+</div></section>
+{% endblock %}

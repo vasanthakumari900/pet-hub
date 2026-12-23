@@ -1,35 +1,52 @@
 {% extends "base.html" %}
-{% block title %}Pet Information{% endblock %}
+{% block title %}Pet Breeds | PET HUB{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container"><span class="section-tag">Pet information</span><h1>Know the needs of your companion</h1><p>Explore practical breed and species information for happier daily care.</p></div></section>
+<section class="page-hero"><div class="container"><span class="section-tag">Pet breed directory</span><h1>Know the needs of your companion</h1><p>Dog and cat breed profiles with photographs, care requirements and health notes.</p></div></section>
 <section class="section"><div class="container">
-<form class="filter-bar" method="get">
-  <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Breed or care need"></label>
-  <label><span>Category</span><select name="category"><option value="">All pets</option>{% for item in ["dogs","cats","birds","rabbits","other"] %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item|title }}</option>{% endfor %}</select></label>
+<form class="filter-bar" method="get" role="search" aria-label="Filter breeds">
+  <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Breed, origin, temperament"></label>
+  <label><span>Species</span><select name="category"><option value="">All</option>{% for item in ["dogs","cats"] %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item|title }}</option>{% endfor %}</select></label>
+  <label><span>Size</span><select name="size"><option value="">All sizes</option>{% for item in sizes %}<option value="{{ item|lower }}" {% if size == item|lower %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+  <label><span>Origin</span><select name="origin"><option value="">All origins</option>{% for item in origins %}<option value="{{ item|lower }}" {% if origin == item|lower %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
   <label><span>Sort by</span><select name="sort">
     <option value="name" {% if sort == 'name' %}selected{% endif %}>Name (A–Z)</option>
-    <option value="category" {% if sort == 'category' %}selected{% endif %}>Category</option>
+    <option value="category" {% if sort == 'category' %}selected{% endif %}>Species</option>
+    <option value="size" {% if sort == 'size' %}selected{% endif %}>Size</option>
   </select></label>
   <button class="btn btn-primary" type="submit">Apply filters</button>
 </form>
-<div class="cards-grid three-cols editorial-grid">{% for pet in pets %}<article class="info-card editorial-card">
-  {% if pet.image %}<img class="editorial-image" src="{{ url_for('static', filename=pet.image) }}" alt="{{ pet.name }}" loading="lazy">{% endif %}
-  <div class="editorial-card-body"><span class="category-pill">{{ pet.category|title }}</span><h3>{{ pet.name }}</h3><p>{{ pet.summary }}</p><h4>General care</h4><p>{{ pet.care }}</p>
-  {% if pet.slug %}<a class="text-link" href="{{ url_for('main.breed_detail', slug=pet.slug) }}">Explore breed profile <span aria-hidden="true">→</span></a>{% endif %}</div>
-</article>{% else %}<div class="empty-state"><h3>No matches found</h3><p>Try another search or category.</p></div>{% endfor %}</div>
+<div class="toolbar-row">
+  <a class="btn btn-outline btn-sm" href="{{ url_for('main.pet_information', favourites=1) }}">Show favourites ({{ favourites|length }})</a>
+  <a class="btn btn-outline btn-sm" href="{{ url_for('main.compare_breeds') }}">Compare breeds</a>
+</div>
+<div class="cards-grid three-cols editorial-grid">
+  {% for pet in pets %}
+  <article class="info-card editorial-card">
+    <img class="editorial-image" src="{{ url_for('static', filename=pet.image) }}" alt="{{ pet.alt }}" loading="lazy" width="800" height="600">
+    <div class="editorial-card-body">
+      <span class="category-pill">{{ pet.category|title }}</span>
+      <h3>{{ pet.name }}</h3>
+      <p>{{ pet.summary }}</p>
+      <p class="breed-facts"><span>{{ pet.size }}</span><span>{{ pet.lifespan }}</span></p>
+      <div class="card-actions">
+        <a class="text-link" href="{{ url_for('main.breed_detail', slug=pet.slug) }}">View details →</a>
+        <form method="post" action="{{ url_for('main.toggle_favourite', slug=pet.slug) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="next" value="{{ request.full_path }}">
+          <button class="text-button" type="submit">{{ '★ Favourite' if pet.slug in favourites else '☆ Save' }}</button>
+        </form>
+      </div>
+    </div>
+  </article>
+  {% else %}
+  <div class="empty-state"><h3>No matches found</h3><p>Try another search or filter.</p></div>
+  {% endfor %}
+</div>
 {% if total_pages > 1 %}
-<nav class="pagination" aria-label="Pet information pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('main.pet_information', q=query, category=category, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+<nav class="pagination" aria-label="Breed pages">
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('main.pet_information', q=query, category=category, size=size, origin=origin, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} results)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('main.pet_information', q=query, category=category, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('main.pet_information', q=query, category=category, size=size, origin=origin, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 </div></section>

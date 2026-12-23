@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Find a Pet | PET HUB{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container"><span class="section-tag">Find a pet</span><h1>Choose a companion that fits your home</h1><p>Use our breed directory to compare needs, size and care before you decide.</p></div></section>
+<section class="section"><div class="container">
+  <div class="medical-note"><strong>No adoption listings yet.</strong> PET HUB does not show invented adoption animals, breeders or availability. When genuine, verified listings are added by an administrator, they will appear here.</div>
+  <div class="cards-grid three-cols">
+    <article class="info-card"><h3>Browse dog breeds</h3><p>Filter large, medium, small and toy breeds with care notes.</p><a class="btn btn-primary btn-sm" href="{{ url_for('main.pet_information', category='dogs') }}">View dog breeds</a></article>
+    <article class="info-card"><h3>Browse cat breeds</h3><p>Explore eight cat breed profiles with photographs and health notes.</p><a class="btn btn-primary btn-sm" href="{{ url_for('main.pet_information', category='cats') }}">View cat breeds</a></article>
+    <article class="info-card"><h3>Compare breeds</h3><p>Compare size, lifespan and grooming side by side.</p><a class="btn btn-outline btn-sm" href="{{ url_for('main.compare_breeds') }}">Open comparison</a></article>
+  </div>
+</div></section>
+{% endblock %}

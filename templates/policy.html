@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% if policy == "privacy" %}
+{% set title="Privacy Policy" %}
+{% elif policy == "terms" %}
+{% set title="Terms & Conditions" %}
+{% else %}
+{% set title="Refund & Cancellation Policy" %}
+{% endif %}
+{% block title %}{{ title }} | PET HUB{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container"><span class="section-tag">Policies</span><h1>{{ title }}</h1><p>Last updated: 22 December 2026</p></div></section>
+<section class="section"><div class="container editorial-copy">
+{% if policy == "privacy" %}
+  <h2>Information we collect</h2>
+  <p>PET HUB stores the name, email, phone number and password hash you provide at registration. Pet profiles may include health details, photographs and vaccination records that you choose to enter.</p>
+  <h2>How we use information</h2>
+  <p>We use your information to operate your account, manage bookings and orders, show reminders and send service notifications. We do not sell personal data.</p>
+  <h2>Who can access records</h2>
+  <p>Pet profiles and health records are visible only to the owning customer through authenticated routes. Administrators can view customer and pet records to manage services and support requests.</p>
+  <h2>Cookies and sessions</h2>
+  <p>The site uses a session cookie to keep you signed in and to protect forms with CSRF tokens. The cookie is HttpOnly and SameSite=Lax.</p>
+  <h2>Data retention and your choices</h2>
+  <p>Contact the business using the contact page to request correction or deletion of your account data. Some booking and order records may be retained where needed for service history.</p>
+  <h2>Security</h2>
+  <p>Passwords are stored as hashes. File uploads are validated by type and size. No method of storage is completely secure, so protect your password and report concerns promptly.</p>
+{% elif policy == "terms" %}
+  <h2>Use of the platform</h2>
+  <p>PET HUB provides pet-care information, booking requests, reservation requests and shop order requests. You must provide accurate information and use the platform lawfully.</p>
+  <h2>Accounts</h2>
+  <p>You are responsible for keeping your login details private. Do not share your account. Administrators may suspend accounts used for abuse or fraud.</p>
+  <h2>Bookings and services</h2>
+  <p>Bookings are requests until the business confirms them. Availability, fees and service details are set by the administrator. Veterinary information on this website is general education and is not a diagnosis or treatment plan.</p>
+  <h2>Shop order requests</h2>
+  <p>Checkout records an order request only. No online payment is processed unless a real payment gateway is configured and displayed. Payment is collected by the selected method.</p>
+  <h2>Content and images</h2>
+  <p>Breed photographs are used under the licences listed in the image attribution files. Do not copy or reuse site content without permission.</p>
+{% else %}
+  <h2>Booking cancellations</h2>
+  <p>Customers can cancel pending or confirmed clinic appointments, grooming bookings and boarding reservations from their account before service starts. Cancelled bookings free the slot or capacity for other customers.</p>
+  <h2>Refunds</h2>
+  <p>No online payment is collected through this website. Refunds for payments made directly to the business are handled by the business according to the service provided. Contact the business through the contact page for a refund request.</p>
+  <h2>Order requests</h2>
+  <p>Shop checkout submits an order request. The business will confirm stock and payment on delivery or pickup. If an item cannot be supplied, the order may be cancelled and inventory restored.</p>
+  <h2>Service changes</h2>
+  <p>The business may reschedule or cancel a service for safety, capacity or availability reasons and will update the booking status in your account.</p>
+{% endif %}
+  <p class="muted">This policy template describes how the application works. The business owner should review it and add registered business details before production launch.</p>
+</div></section>
+{% endblock %}

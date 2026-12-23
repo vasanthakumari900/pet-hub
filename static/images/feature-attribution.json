@@ -1,0 +1,56 @@
+[
+  {
+    "file": "static/images/features/pet-food.webp",
+    "original_file": "Dog_food_in_a_bowl.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Dog_food_in_a_bowl.jpg",
+    "author": "James Redekop",
+    "licence": "CC BY-SA 2.0",
+    "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+    "download_date": "2026-12-22"
+  },
+  {
+    "file": "static/images/features/grooming-session.webp",
+    "original_file": "TIKITA-TOILETTAGE-2.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:TIKITA-TOILETTAGE-2.jpg",
+    "author": "Tikita-Lille",
+    "licence": "CC BY-SA 3.0",
+    "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "download_date": "2026-12-22"
+  },
+  {
+    "file": "static/images/features/training.webp",
+    "original_file": "Controlled_training_exercises_130129-F-HX529-104.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Controlled_training_exercises_130129-F-HX529-104.jpg",
+    "author": "Capt. Nick Strocchia",
+    "licence": "Public domain",
+    "licence_url": "",
+    "download_date": "2026-12-22"
+  },
+  {
+    "file": "static/images/features/exercise.webp",
+    "original_file": "Dog_walking_woman.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Dog_walking_woman.jpg",
+    "author": "Amin",
+    "licence": "CC BY-SA 4.0",
+    "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "download_date": "2026-12-22"
+  },
+  {
+    "file": "static/images/features/clean-home.webp",
+    "original_file": "Japanese_litter_box.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Japanese_litter_box.jpg",
+    "author": "Ocdp",
+    "licence": "CC BY-SA 3.0",
+    "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "download_date": "2026-12-22"
+  },
+  {
+    "file": "static/images/features/vaccination.webp",
+    "original_file": "File:US Navy 070810-N-4954I-038 Lt. Col. Raveesh Chhajed, a veterinarian from the Indian Army, gives a rabies vaccination to a family dog during a veterinarian civil-assistance program.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:US_Navy_070810-N-4954I-038_Lt._Col._Raveesh_Chhajed,_a_veterinarian_from_the_Indian_Army,_gives_a_rabies_vaccination_to_a_family_dog_during_a_veterinarian_civil-assistance_program.jpg",
+    "author": "U.S. Navy photo by Mass Communication Specialist 3rd Class Bryan M. Ilyankoff",
+    "licence": "Public domain",
+    "licence_url": "",
+    "download_date": "2026-12-22"
+  }
+]

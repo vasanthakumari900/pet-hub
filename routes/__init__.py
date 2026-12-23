@@ -1,10 +1,11 @@
 """Application routes for PET HUB."""
 
+import hashlib
 import logging
 import re
 import secrets
 from functools import wraps
-from datetime import date
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from flask import (
@@ -12,6 +13,7 @@ from flask import (
     current_app,
     abort,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -24,20 +26,25 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.business import (
     available_doctor_slots,
+    available_grooming_slots,
     boarding_capacity_available,
+    create_notification,
+    grooming_slot_available,
     login_is_throttled,
     record_login_attempt,
+    upcoming_vaccinations,
     valid_time,
 )
-from database.content import BREEDS, CARE_ARTICLES
+from database.content import BREEDS, BREED_BY_SLUG, CARE_ARTICLES, PLACEHOLDER_IMAGE
 from database.db import INTEGRITY_ERRORS, get_db, last_insert_id
-from services.images import save_uploaded_image
 from services.email import (
+    send_email,
     send_welcome_email,
     send_booking_confirmation,
     send_order_confirmation,
     send_booking_cancellation,
 )
+from services.storage import StorageError, upload_pet_image, uploads_available
 
 
 main_bp = Blueprint("main", __name__)
@@ -100,11 +107,12 @@ def page_argument():
 def pet_image_upload():
     image = request.files.get("profile_image")
     if not image or not image.filename:
-        return None, False
-    if not current_app.config.get("UPLOADS_ENABLED", True):
-        return None, True
-    filename = save_uploaded_image(image, current_app.config["PET_UPLOAD_FOLDER"])
-    return filename, filename is None
+        return None, False, None
+    try:
+        stored = upload_pet_image(image, current_app.config["PET_UPLOAD_FOLDER"])
+    except StorageError as error:
+        return None, True, str(error)
+    return stored, stored is None, None
 
 
 def pet_profile_from_form(existing_image=None):
@@ -118,6 +126,11 @@ def pet_profile_from_form(existing_image=None):
     color = request.form.get("color", "").strip()
     vaccination_info = request.form.get("vaccination_info", "").strip()
     medical_notes = request.form.get("medical_notes", "").strip()
+    allergies = request.form.get("allergies", "").strip()
+    current_medication = request.form.get("current_medication", "").strip()
+    vet_name = request.form.get("vet_name", "").strip()
+    vet_phone = request.form.get("vet_phone", "").strip()
+    vet_clinic = request.form.get("vet_clinic", "").strip()
 
     try:
         age_value = int(age) if age else None
@@ -131,15 +144,17 @@ def pet_profile_from_form(existing_image=None):
         or gender not in {"", "Female", "Male", "Unknown"}
         or len(breed) > 100 or len(color) > 80
         or len(vaccination_info) > 3000 or len(medical_notes) > 3000
+        or len(allergies) > 1000 or len(current_medication) > 1000
+        or len(vet_name) > 120 or len(vet_phone) > 40 or len(vet_clinic) > 160
         or (age_value is not None and not 0 <= age_value <= 100)
         or (weight_value is not None and not 0 < weight_value <= 1000)
         or (birth_date_value and birth_date_value > date.today())
     ):
         return None, "Enter valid pet details. Check the species, measurements and profile fields."
 
-    image, invalid_image = pet_image_upload()
+    image, invalid_image, storage_error = pet_image_upload()
     if invalid_image:
-        return None, "The pet photo must be a supported image under 5 MB."
+        return None, storage_error or "The pet photo must be a supported image under 5 MB."
 
     return {
         "name": name,
@@ -153,7 +168,64 @@ def pet_profile_from_form(existing_image=None):
         "profile_image": image or existing_image,
         "vaccination_info": vaccination_info,
         "medical_notes": medical_notes,
+        "allergies": allergies,
+        "current_medication": current_medication,
+        "vet_name": vet_name,
+        "vet_phone": vet_phone,
+        "vet_clinic": vet_clinic,
     }, None
+
+
+def rate_limit_public(db, action, email=""):
+    """Limit public forms to 10 submissions per IP per 15 minutes."""
+    remote = request.remote_addr or ""
+    cutoff = (
+        "attempted_at::timestamptz >= CURRENT_TIMESTAMP - INTERVAL '15 minutes'"
+        if getattr(db, "is_postgres", False)
+        else "attempted_at >= datetime('now', '-15 minutes')"
+    )
+    count = db.execute(
+        f"SELECT COUNT(*) FROM login_attempts WHERE login_type = ? AND remote_addr = ? AND {cutoff}",
+        (f"form:{action}", remote),
+    ).fetchone()[0]
+    if count >= 10:
+        return True
+    db.execute(
+        "INSERT INTO login_attempts (login_type, email, remote_addr, succeeded) VALUES (?, ?, ?, 0)",
+        (f"form:{action}", email[:200], remote),
+    )
+    db.commit()
+    return False
+
+
+def token_hash(raw):
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def create_auth_token(db, user_id, purpose, hours=24):
+    raw = secrets.token_urlsafe(32)
+    expires = (datetime.now() + timedelta(hours=hours)).isoformat()
+    db.execute(
+        "INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, ?)",
+        (user_id, purpose, token_hash(raw), expires),
+    )
+    return raw
+
+
+def password_problem(password, confirm):
+    if len(password) < 8 or len(password) > 128:
+        return "Password must contain between 8 and 128 characters."
+    if not re.search(r"[A-Z]", password):
+        return "Password must contain at least one uppercase letter."
+    if not re.search(r"[a-z]", password):
+        return "Password must contain at least one lowercase letter."
+    if not re.search(r"\d", password):
+        return "Password must contain at least one number."
+    if not re.search(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>\/?]", password):
+        return "Password must contain at least one special character."
+    if password != confirm:
+        return "Passwords do not match."
+    return None
 
 
 def safe_next_url(target):
@@ -168,9 +240,20 @@ def safe_next_url(target):
 @main_bp.app_context_processor
 def inject_globals():
     cart_count = 0
+    wishlist_count = 0
+    unread_notifications = 0
     if session.get("user_id"):
-        cart_count = get_db().execute(
+        db = get_db()
+        cart_count = db.execute(
             "SELECT COALESCE(SUM(quantity), 0) FROM cart_items WHERE user_id = ?",
+            (session["user_id"],),
+        ).fetchone()[0]
+        wishlist_count = db.execute(
+            "SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?",
+            (session["user_id"],),
+        ).fetchone()[0]
+        unread_notifications = db.execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0",
             (session["user_id"],),
         ).fetchone()[0]
     business_settings = get_db().execute(
@@ -179,27 +262,102 @@ def inject_globals():
     return {
         "csrf_token": csrf_token(),
         "current_user": get_db().execute(
-            "SELECT id, full_name, email, phone FROM users WHERE id = ?",
+            "SELECT id, full_name, email, phone, email_verified FROM users WHERE id = ?",
             (session.get("user_id"),),
         ).fetchone()
         if session.get("user_id")
         else None,
         "cart_count": cart_count,
+        "wishlist_count": wishlist_count,
+        "unread_notifications": unread_notifications,
         "business_settings": business_settings,
+        "placeholder_image": PLACEHOLDER_IMAGE,
+        "csp_nonce": getattr(g, "csp_nonce", ""),
     }
 
 
 @main_bp.route("/")
 def home():
-    featured = get_db().execute(
-        "SELECT * FROM products WHERE is_featured = 1 AND is_active = 1 ORDER BY id LIMIT 6"
+    db = get_db()
+    featured = db.execute(
+        "SELECT p.*, c.name AS category_name FROM products p "
+        "LEFT JOIN product_categories c ON c.id = p.category_id "
+        "WHERE p.is_featured = 1 AND p.is_active = 1 ORDER BY p.id LIMIT 6"
+    ).fetchall()
+    categories = db.execute(
+        "SELECT name FROM product_categories WHERE is_active = 1 ORDER BY name"
+    ).fetchall()
+    doctors = db.execute(
+        "SELECT * FROM doctors WHERE is_active = 1 ORDER BY full_name LIMIT 4"
+    ).fetchall()
+    clinic_services = db.execute(
+        "SELECT * FROM clinic_services WHERE is_active = 1 ORDER BY name LIMIT 4"
+    ).fetchall()
+    grooming_services = db.execute(
+        "SELECT * FROM grooming_services WHERE is_active = 1 ORDER BY price LIMIT 3"
+    ).fetchall()
+    facilities = db.execute(
+        "SELECT * FROM boarding_facilities WHERE is_active = 1 ORDER BY daily_rate LIMIT 3"
+    ).fetchall()
+    reviews = db.execute(
+        "SELECT r.*, u.full_name AS reviewer FROM reviews r JOIN users u ON u.id = r.user_id "
+        "WHERE r.status = 'Approved' ORDER BY r.created_at DESC LIMIT 3"
     ).fetchall()
     return render_template(
         "index.html",
         featured=featured,
+        categories=categories,
+        doctors=doctors,
+        clinic_services=clinic_services,
+        grooming_services=grooming_services,
+        facilities=facilities,
+        reviews=reviews,
         featured_breeds=[breed for breed in BREEDS if breed["category"] == "dogs"][:4]
-        + [breed for breed in BREEDS if breed["category"] == "cats"][:2],
+        + [breed for breed in BREEDS if breed["category"] == "cats"][:4],
         featured_articles=CARE_ARTICLES[:3],
+    )
+
+
+@main_bp.route("/search")
+def search():
+    query = request.args.get("q", "").strip()
+    lowered = query.lower()
+    breeds = [
+        breed for breed in BREEDS
+        if not lowered or lowered in " ".join(
+            str(breed.get(key, "")) for key in (
+                "name", "category", "origin", "size", "summary", "temperament"
+            )
+        ).lower()
+    ][:6]
+    articles = [
+        article for article in CARE_ARTICLES
+        if not lowered or lowered in (article["title"] + article["summary"] + " ".join(article["paragraphs"])).lower()
+    ][:4]
+    db = get_db()
+    products = []
+    if query:
+        products = db.execute(
+            "SELECT * FROM products WHERE is_active = 1 AND (name LIKE ? OR description LIKE ?) ORDER BY name LIMIT 6",
+            (f"%{query}%", f"%{query}%"),
+        ).fetchall()
+    terms = f"%{query}%" if query else "%"
+    clinic_services = db.execute(
+        "SELECT * FROM clinic_services WHERE is_active = 1 AND (name LIKE ? OR description LIKE ?) LIMIT 4",
+        (terms, terms),
+    ).fetchall()
+    grooming_services = db.execute(
+        "SELECT * FROM grooming_services WHERE is_active = 1 AND (name LIKE ? OR description LIKE ?) LIMIT 4",
+        (terms, terms),
+    ).fetchall()
+    facilities = db.execute(
+        "SELECT * FROM boarding_facilities WHERE is_active = 1 AND (name LIKE ? OR description LIKE ?) LIMIT 4",
+        (terms, terms),
+    ).fetchall()
+    return render_template(
+        "search.html", query=query, breeds=breeds, articles=articles,
+        products=products, clinic_services=clinic_services,
+        grooming_services=grooming_services, facilities=facilities,
     )
 
 
@@ -212,16 +370,22 @@ def about():
 def pet_information():
     query = request.args.get("q", "").strip().lower()
     category = request.args.get("category", "").strip().lower()
+    size = request.args.get("size", "").strip().lower()
+    origin = request.args.get("origin", "").strip().lower()
     sort = request.args.get("sort", "name")
+    only_favourites = request.args.get("favourites") == "1"
     page = page_argument()
     per_page = 12
-    pets = list(BREEDS) + [
-        {"name": "Budgerigar", "category": "birds", "summary": "Social, intelligent small birds that thrive on interaction.", "care": "Spacious cage, varied diet, daily enrichment and safe flight time."},
-        {"name": "Holland Lop Rabbit", "category": "rabbits", "summary": "Gentle companion rabbits that need a spacious habitat.", "care": "Unlimited hay, fresh greens, chew toys and regular nail care."},
-        {"name": "Syrian Hamster", "category": "other", "summary": "Small, mostly nocturnal pets best housed individually.", "care": "Deep bedding, large enclosure, a balanced diet and a running wheel."},
-    ]
+    favourites = session.get("favourite_breeds", [])
+    pets = list(BREEDS)
     if category:
         pets = [pet for pet in pets if pet["category"] == category]
+    if size:
+        pets = [pet for pet in pets if pet["size"].lower() == size]
+    if origin:
+        pets = [pet for pet in pets if pet["origin"].lower() == origin]
+    if only_favourites:
+        pets = [pet for pet in pets if pet["slug"] in favourites]
     if query:
         pets = [
             pet for pet in pets
@@ -231,6 +395,8 @@ def pet_information():
     order_funcs = {
         "name": lambda p: p["name"].lower(),
         "category": lambda p: (p["category"], p["name"].lower()),
+        "size": lambda p: (p["size"], p["name"].lower()),
+        "lifespan": lambda p: (p["lifespan"], p["name"].lower()),
     }
     pets.sort(key=order_funcs.get(sort, order_funcs["name"]))
 
@@ -239,20 +405,58 @@ def pet_information():
     page = min(page, total_pages)
     offset = (page - 1) * per_page
     pets = pets[offset:offset + per_page]
-
-    return render_template("pet_information.html", pets=pets, query=query, category=category, sort=sort, page=page, total_pages=total_pages, total=total)
+    sizes = sorted({breed["size"] for breed in BREEDS})
+    origins = sorted({breed["origin"] for breed in BREEDS})
+    return render_template(
+        "pet_information.html", pets=pets, query=query, category=category,
+        size=size, origin=origin, sort=sort, page=page,
+        total_pages=total_pages, total=total, sizes=sizes, origins=origins,
+        favourites=favourites, only_favourites=only_favourites,
+    )
 
 
 @main_bp.route("/pet-information/<slug>")
 def breed_detail(slug):
-    breed = next((item for item in BREEDS if item["slug"] == slug), None)
+    breed = BREED_BY_SLUG.get(slug)
     if not breed:
         abort(404)
     related = [
         item for item in BREEDS
         if item["category"] == breed["category"] and item["slug"] != slug
     ][:3]
-    return render_template("breed_detail.html", breed=breed, related=related)
+    favourites = session.get("favourite_breeds", [])
+    return render_template(
+        "breed_detail.html", breed=breed, related=related,
+        is_favourite=slug in favourites,
+    )
+
+
+@main_bp.route("/pet-information/<slug>/favourite", methods=["POST"])
+def toggle_favourite(slug):
+    if not validate_csrf():
+        abort(403)
+    if slug not in BREED_BY_SLUG:
+        abort(404)
+    favourites = list(session.get("favourite_breeds", []))
+    if slug in favourites:
+        favourites.remove(slug)
+        flash("Breed removed from favourites.", "success")
+    else:
+        favourites.append(slug)
+        flash("Breed added to favourites.", "success")
+    session["favourite_breeds"] = favourites
+    return redirect(request.form.get("next") or url_for("main.breed_detail", slug=slug))
+
+
+@main_bp.route("/pet-information-compare")
+def compare_breeds():
+    slugs = request.args.getlist("breed")
+    if len(slugs) > 4:
+        slugs = slugs[:4]
+    selected = [BREED_BY_SLUG[slug] for slug in slugs if slug in BREED_BY_SLUG]
+    return render_template(
+        "breed_compare.html", selected=selected, all_breeds=BREEDS,
+    )
 
 
 @main_bp.route("/pet-care-tips")
@@ -330,9 +534,35 @@ def clinic():
     sql = "SELECT * " + base_sql + " ORDER BY " + order_clauses.get(sort, order_clauses["name"]) + " LIMIT ? OFFSET ?"
     params.extend([per_page, offset])
     services = db.execute(sql, params).fetchall()
+    doctors = db.execute(
+        "SELECT * FROM doctors WHERE is_active = 1 ORDER BY full_name"
+    ).fetchall() if not query else []
     return render_template(
-        "service.html", service="clinic", services=services,
+        "service.html", service="clinic", services=services, doctors=doctors,
         query=query, sort=sort, page=page, total_pages=total_pages, total=total
+    )
+
+
+@main_bp.route("/clinic/doctors/<int:doctor_id>")
+def doctor_profile(doctor_id):
+    db = get_db()
+    doctor = db.execute(
+        "SELECT * FROM doctors WHERE id = ? AND is_active = 1", (doctor_id,)
+    ).fetchone()
+    if not doctor:
+        abort(404)
+    availability = db.execute(
+        "SELECT * FROM doctor_availability WHERE doctor_id = ? AND is_active = 1 "
+        "ORDER BY weekday, opens_at",
+        (doctor_id,),
+    ).fetchall()
+    weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    services = db.execute(
+        "SELECT * FROM clinic_services WHERE is_active = 1 ORDER BY name"
+    ).fetchall()
+    return render_template(
+        "doctor_profile.html", doctor=doctor, availability=availability,
+        weekdays=weekdays, services=services,
     )
 
 
@@ -411,6 +641,8 @@ def shop():
     query = request.args.get("q", "").strip()
     category = request.args.get("category", "").strip()
     sort = request.args.get("sort", "featured")
+    min_price = request.args.get("min_price", "").strip()
+    max_price = request.args.get("max_price", "").strip()
     page = page_argument()
     per_page = 12
     db = get_db()
@@ -422,11 +654,23 @@ def shop():
     """
     params = []
     if query:
-        base_sql += " AND (p.name LIKE ? OR p.description LIKE ?)"
-        params += [f"%{query}%", f"%{query}%"]
+        base_sql += " AND (p.name LIKE ? OR p.description LIKE ? OR p.brand LIKE ?)"
+        params += [f"%{query}%", f"%{query}%", f"%{query}%"]
     if category:
         base_sql += " AND c.name = ?"
         params.append(category)
+    try:
+        if min_price:
+            base_sql += " AND p.price >= ?"
+            params.append(float(min_price))
+    except ValueError:
+        min_price = ""
+    try:
+        if max_price:
+            base_sql += " AND p.price <= ?"
+            params.append(float(max_price))
+    except ValueError:
+        max_price = ""
 
     order_clauses = {
         "featured": "p.is_featured DESC, p.name",
@@ -462,6 +706,8 @@ def shop():
         page=page,
         total_pages=total_pages,
         total=total,
+        min_price=min_price,
+        max_price=max_price,
     )
 
 
@@ -477,7 +723,13 @@ def product_detail(product_id):
     ).fetchone()
     if not product:
         abort(404)
-    return render_template("product_detail.html", product=product)
+    in_wishlist = False
+    if session.get("user_id"):
+        in_wishlist = get_db().execute(
+            "SELECT 1 FROM wishlist_items WHERE user_id = ? AND product_id = ?",
+            (session["user_id"], product_id),
+        ).fetchone() is not None
+    return render_template("product_detail.html", product=product, in_wishlist=in_wishlist)
 
 
 @main_bp.route("/contact", methods=["GET", "POST"])
@@ -485,19 +737,32 @@ def contact():
     if request.method == "POST":
         if not validate_csrf():
             abort(403)
+        # Honeypot: real users leave this field empty.
+        if request.form.get("website", "").strip():
+            flash("Thank you. Your message has been received.", "success")
+            return redirect(url_for("main.contact"))
+        db = get_db()
         name = request.form.get("name", "").strip()
-        email = request.form.get("email", "").strip()
+        email = request.form.get("email", "").strip().lower()
         phone = request.form.get("phone", "").strip()
         subject = request.form.get("subject", "").strip()
         message = request.form.get("message", "").strip()
-        if len(name) < 2 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(message) < 10:
+        if rate_limit_public(db, "contact", email):
+            flash("Too many messages. Please wait a few minutes and try again.", "error")
+            return render_template("contact.html"), 429
+        if (
+            len(name) < 2 or len(name) > 120
+            or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 200
+            or len(phone) > 40 or len(subject) > 160
+            or len(message) < 10 or len(message) > 5000
+        ):
             flash("Please enter your name, a valid email, and a message of at least 10 characters.", "error")
         else:
-            get_db().execute(
+            db.execute(
                 "INSERT INTO contact_messages (name, email, phone, subject, message) VALUES (?, ?, ?, ?, ?)",
                 (name, email, phone, subject, message),
             )
-            get_db().commit()
+            db.commit()
             flash("Thank you. Your message has been received.", "success")
             return redirect(url_for("main.contact"))
     return render_template("contact.html")
@@ -516,47 +781,55 @@ def register():
         password = request.form.get("password", "")
         confirm = request.form.get("confirm_password", "")
         db = get_db()
-        if len(full_name) < 2:
+        mail_configured = bool(
+            current_app.config.get("MAIL_SERVER")
+            and not current_app.config.get("MAIL_SUPPRESS_SEND")
+        )
+        problem = password_problem(password, confirm)
+        if len(full_name) < 2 or len(full_name) > 120:
             flash("Enter your full name.", "error")
-        elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 200:
             flash("Enter a valid email address.", "error")
-        elif len(phone) < 7:
+        elif len(phone) < 7 or len(phone) > 40:
             flash("Enter a valid phone number.", "error")
-        elif len(password) < 8 or len(password) > 128:
-            flash("Password must contain between 8 and 128 characters.", "error")
-        elif not re.search(r"[A-Z]", password):
-            flash("Password must contain at least one uppercase letter.", "error")
-        elif not re.search(r"[a-z]", password):
-            flash("Password must contain at least one lowercase letter.", "error")
-        elif not re.search(r"\d", password):
-            flash("Password must contain at least one number.", "error")
-        elif not re.search(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>\/?]", password):
-            flash("Password must contain at least one special character.", "error")
-        elif password != confirm:
-            flash("Passwords do not match.", "error")
+        elif problem:
+            flash(problem, "error")
         elif db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
             flash("An account with this email already exists.", "error")
+        elif rate_limit_public(db, "register", email):
+            flash("Too many registration attempts. Please wait a few minutes and try again.", "error")
         else:
             try:
                 cursor = db.execute(
-                    "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
-                    (full_name, email, phone, generate_password_hash(password)),
+                    "INSERT INTO users (full_name, email, phone, password_hash, email_verified) VALUES (?, ?, ?, ?, ?)",
+                    (full_name, email, phone, generate_password_hash(password), 0 if mail_configured else 1),
                 )
                 user_id = last_insert_id(db, cursor)
+                create_notification(
+                    db, user_id, "Welcome to PET HUB",
+                    "Your account is ready. Add a pet profile to keep health records organised.",
+                    "/pets",
+                )
+                verification = None
+                if mail_configured:
+                    verification = create_auth_token(db, user_id, "verify", hours=48)
                 db.commit()
             except INTEGRITY_ERRORS:
                 db.rollback()
                 flash("An account with this email already exists.", "error")
                 return render_template("auth.html", mode="register")
+            if verification:
+                link = url_for("main.verify_email", token=verification, _external=True)
+                send_email(email, "Verify your PET HUB email", f"Confirm your email: {link}")
             session.clear()
             session["user_id"] = user_id
             session["csrf_token"] = csrf_token()
+            session.permanent = True
             flash("Welcome to PET HUB. Your account is ready.", "success")
-            # Send welcome email (non-blocking)
             try:
                 send_welcome_email(email, full_name)
             except Exception:
-                pass  # Don't fail registration if email fails
+                pass
             return redirect(url_for("main.dashboard"))
     return render_template("auth.html", mode="register")
 
@@ -603,17 +876,138 @@ def logout():
     return redirect(url_for("main.home"))
 
 
+@main_bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        if not validate_csrf():
+            abort(403)
+        email = request.form.get("email", "").strip().lower()
+        db = get_db()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            flash("Enter a valid email address.", "error")
+        elif rate_limit_public(db, "forgot", email):
+            flash("Too many requests. Try again later.", "error")
+            return render_template("auth.html", mode="forgot"), 429
+        else:
+            user = db.execute("SELECT id, full_name FROM users WHERE email = ?", (email,)).fetchone()
+            if user:
+                raw = create_auth_token(db, user["id"], "reset", hours=1)
+                db.commit()
+                link = url_for("main.reset_password", token=raw, _external=True)
+                send_email(email, "Reset your PET HUB password", f"Reset your password using this link (valid for 1 hour): {link}")
+                if current_app.testing:
+                    flash(f"Test reset link: {link}", "info")
+            flash("If that email is registered, a password reset link has been sent.", "success")
+            return redirect(url_for("main.login"))
+    return render_template("auth.html", mode="forgot")
+
+
+@main_bp.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    db = get_db()
+    record = db.execute(
+        """
+        SELECT * FROM auth_tokens
+        WHERE token_hash = ? AND purpose = 'reset' AND used = 0 AND expires_at >= ?
+        """,
+        (token_hash(token), datetime.now().isoformat()),
+    ).fetchone()
+    if not record:
+        flash("That reset link is invalid or has expired.", "error")
+        return redirect(url_for("main.forgot_password"))
+    if request.method == "POST":
+        if not validate_csrf():
+            abort(403)
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm_password", "")
+        problem = password_problem(password, confirm)
+        if problem:
+            flash(problem, "error")
+        else:
+            db.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(password), record["user_id"]),
+            )
+            db.execute("UPDATE auth_tokens SET used = 1 WHERE id = ?", (record["id"],))
+            create_notification(
+                db, record["user_id"], "Password changed",
+                "Your PET HUB password was reset. Contact support if this was not you.",
+                "/profile",
+            )
+            db.commit()
+            flash("Your password has been reset. Please log in.", "success")
+            return redirect(url_for("main.login"))
+    return render_template("auth.html", mode="reset", reset_token=token)
+
+
+@main_bp.route("/verify-email/<token>")
+def verify_email(token):
+    db = get_db()
+    record = db.execute(
+        """
+        SELECT * FROM auth_tokens
+        WHERE token_hash = ? AND purpose = 'verify' AND used = 0 AND expires_at >= ?
+        """,
+        (token_hash(token), datetime.now().isoformat()),
+    ).fetchone()
+    if not record:
+        flash("That verification link is invalid or has expired.", "error")
+    else:
+        db.execute("UPDATE users SET email_verified = 1 WHERE id = ?", (record["user_id"],))
+        db.execute("UPDATE auth_tokens SET used = 1 WHERE id = ?", (record["id"],))
+        db.commit()
+        flash("Your email address is verified.", "success")
+    return redirect(url_for("main.dashboard") if session.get("user_id") else url_for("main.login"))
+
+
 @main_bp.route("/dashboard")
 @login_required
 def dashboard():
     user_id = session["user_id"]
     db = get_db()
     pet_count = db.execute("SELECT COUNT(*) FROM pets WHERE user_id = ?", (user_id,)).fetchone()[0]
-    appointments = db.execute("SELECT * FROM appointments WHERE user_id = ? ORDER BY appointment_date DESC LIMIT 3", (user_id,)).fetchall()
-    grooming = db.execute("SELECT * FROM grooming_bookings WHERE user_id = ? ORDER BY booking_date DESC LIMIT 3", (user_id,)).fetchall()
-    boarding = db.execute("SELECT * FROM boarding_reservations WHERE user_id = ? ORDER BY check_in DESC LIMIT 3", (user_id,)).fetchall()
-    orders = db.execute("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 3", (user_id,)).fetchall()
-    return render_template("dashboard.html", pet_count=pet_count, appointments=appointments, grooming=grooming, boarding=boarding, orders=orders)
+    appointments = db.execute(
+        "SELECT a.*, p.name AS pet_name, d.full_name AS doctor_name FROM appointments a "
+        "LEFT JOIN pets p ON p.id = a.pet_id LEFT JOIN doctors d ON d.id = a.doctor_id "
+        "WHERE a.user_id = ? ORDER BY a.appointment_date DESC, a.appointment_time DESC LIMIT 5",
+        (user_id,),
+    ).fetchall()
+    upcoming_appointments = db.execute(
+        """
+        SELECT a.*, p.name AS pet_name, d.full_name AS doctor_name FROM appointments a
+        LEFT JOIN pets p ON p.id = a.pet_id LEFT JOIN doctors d ON d.id = a.doctor_id
+        WHERE a.user_id = ? AND a.appointment_date >= ? AND a.status IN ('Pending', 'Confirmed')
+        ORDER BY a.appointment_date, a.appointment_time
+        """,
+        (user_id, date.today().isoformat()),
+    ).fetchall()
+    grooming = db.execute(
+        "SELECT g.*, p.name AS pet_name, pr.full_name AS provider_name FROM grooming_bookings g "
+        "LEFT JOIN pets p ON p.id = g.pet_id LEFT JOIN grooming_providers pr ON pr.id = g.provider_id "
+        "WHERE g.user_id = ? ORDER BY g.booking_date DESC LIMIT 5",
+        (user_id,),
+    ).fetchall()
+    boarding = db.execute(
+        "SELECT b.*, p.name AS pet_name, f.name AS facility_name FROM boarding_reservations b "
+        "LEFT JOIN pets p ON p.id = b.pet_id LEFT JOIN boarding_facilities f ON f.id = b.facility_id "
+        "WHERE b.user_id = ? ORDER BY b.check_in DESC LIMIT 5",
+        (user_id,),
+    ).fetchall()
+    orders = db.execute("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 5", (user_id,)).fetchall()
+    notifications = db.execute(
+        "SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 5",
+        (user_id,),
+    ).fetchall()
+    vaccinations = upcoming_vaccinations(db, user_id)
+    wishlist_count = db.execute(
+        "SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?", (user_id,)
+    ).fetchone()[0]
+    return render_template(
+        "dashboard.html", pet_count=pet_count, appointments=appointments,
+        upcoming_appointments=upcoming_appointments, grooming=grooming,
+        boarding=boarding, orders=orders, notifications=notifications,
+        vaccinations=vaccinations, wishlist_count=wishlist_count,
+    )
 
 
 @main_bp.route("/profile", methods=["GET", "POST"])
@@ -669,7 +1063,9 @@ def pets():
                         """
                         UPDATE pets SET name = ?, species = ?, breed = ?, age_years = ?,
                             weight_kg = ?, gender = ?, date_of_birth = ?, color = ?,
-                            profile_image = ?, vaccination_info = ?, medical_notes = ?
+                            profile_image = ?, vaccination_info = ?, medical_notes = ?,
+                            allergies = ?, current_medication = ?, vet_name = ?,
+                            vet_phone = ?, vet_clinic = ?
                         WHERE id = ? AND user_id = ?
                         """,
                         (
@@ -677,6 +1073,8 @@ def pets():
                             profile["age_years"], profile["weight_kg"], profile["gender"],
                             profile["date_of_birth"], profile["color"], profile["profile_image"],
                             profile["vaccination_info"], profile["medical_notes"],
+                            profile["allergies"], profile["current_medication"],
+                            profile["vet_name"], profile["vet_phone"], profile["vet_clinic"],
                             pet_id, session["user_id"],
                         ),
                     )
@@ -691,21 +1089,37 @@ def pets():
                     """
                     INSERT INTO pets (
                         user_id, name, species, breed, age_years, weight_kg, gender,
-                        date_of_birth, color, profile_image, vaccination_info, medical_notes
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        date_of_birth, color, profile_image, vaccination_info, medical_notes,
+                        allergies, current_medication, vet_name, vet_phone, vet_clinic
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session["user_id"], profile["name"], profile["species"],
                         profile["breed"], profile["age_years"], profile["weight_kg"],
                         profile["gender"], profile["date_of_birth"], profile["color"],
                         profile["profile_image"], profile["vaccination_info"],
-                        profile["medical_notes"],
+                        profile["medical_notes"], profile["allergies"],
+                        profile["current_medication"], profile["vet_name"],
+                        profile["vet_phone"], profile["vet_clinic"],
                     ),
                 )
                 db.commit()
                 flash("Pet added to your profile.", "success")
     pets_list = db.execute("SELECT * FROM pets WHERE user_id = ? ORDER BY name", (session["user_id"],)).fetchall()
-    return render_template("pets.html", pets=pets_list)
+    vaccination_rows = {}
+    if pets_list:
+        for row in get_db().execute(
+            """
+            SELECT v.* FROM pet_vaccinations v JOIN pets p ON p.id = v.pet_id
+            WHERE p.user_id = ? ORDER BY v.next_due_on
+            """,
+            (session["user_id"],),
+        ).fetchall():
+            vaccination_rows.setdefault(row["pet_id"], []).append(row)
+    return render_template(
+        "pets.html", pets=pets_list, vaccination_rows=vaccination_rows,
+        uploads_available=uploads_available(),
+    )
 
 
 @main_bp.route("/pets/<int:pet_id>/photo")
@@ -717,11 +1131,95 @@ def pet_photo(pet_id):
     ).fetchone()
     if not pet or not pet["profile_image"]:
         abort(404)
+    if pet["profile_image"].startswith("https://"):
+        return redirect(pet["profile_image"])
     response = send_from_directory(
         current_app.config["PET_UPLOAD_FOLDER"], pet["profile_image"]
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@main_bp.route("/pet-health")
+@login_required
+def pet_health():
+    db = get_db()
+    user_id = session["user_id"]
+    pets = db.execute("SELECT * FROM pets WHERE user_id = ? ORDER BY name", (user_id,)).fetchall()
+    vaccinations = db.execute(
+        """
+        SELECT v.*, p.name AS pet_name FROM pet_vaccinations v
+        JOIN pets p ON p.id = v.pet_id WHERE p.user_id = ?
+        ORDER BY (v.next_due_on IS NULL), v.next_due_on, p.name
+        """,
+        (user_id,),
+    ).fetchall()
+    reminders = upcoming_vaccinations(db, user_id)
+    appointments = db.execute(
+        """
+        SELECT a.*, p.name AS pet_name, d.full_name AS doctor_name FROM appointments a
+        LEFT JOIN pets p ON p.id = a.pet_id LEFT JOIN doctors d ON d.id = a.doctor_id
+        WHERE a.user_id = ? AND a.appointment_date >= ? AND a.status IN ('Pending', 'Confirmed')
+        ORDER BY a.appointment_date, a.appointment_time
+        """,
+        (user_id, date.today().isoformat()),
+    ).fetchall()
+    return render_template(
+        "pet_health.html", pets=pets, vaccinations=vaccinations,
+        reminders=reminders, appointments=appointments, today=date.today().isoformat(),
+    )
+
+
+@main_bp.route("/pets/<int:pet_id>/vaccinations", methods=["POST"])
+@login_required
+def pet_vaccinations(pet_id):
+    if not validate_csrf():
+        abort(403)
+    db = get_db()
+    pet = db.execute(
+        "SELECT id FROM pets WHERE id = ? AND user_id = ?", (pet_id, session["user_id"])
+    ).fetchone()
+    if not pet:
+        abort(404)
+    action = request.form.get("action", "add")
+    if action == "delete":
+        try:
+            vaccination_id = int(request.form.get("vaccination_id", ""))
+        except ValueError:
+            vaccination_id = 0
+        db.execute(
+            "DELETE FROM pet_vaccinations WHERE id = ? AND pet_id = ?",
+            (vaccination_id, pet_id),
+        )
+        db.commit()
+        flash("Vaccination record removed.", "success")
+    else:
+        name = request.form.get("vaccine_name", "").strip()
+        administered = request.form.get("administered_on", "").strip()
+        next_due = request.form.get("next_due_on", "").strip()
+        notes = request.form.get("notes", "").strip()
+        try:
+            if administered:
+                date.fromisoformat(administered)
+            if next_due:
+                date.fromisoformat(next_due)
+        except ValueError:
+            flash("Enter valid vaccination dates.", "error")
+            return redirect(url_for("main.pet_health"))
+        if not name or len(name) > 120 or len(notes) > 1000:
+            flash("Enter a vaccine name and keep notes under 1000 characters.", "error")
+        else:
+            db.execute(
+                """
+                INSERT INTO pet_vaccinations
+                    (pet_id, vaccine_name, administered_on, next_due_on, notes)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (pet_id, name, administered or None, next_due or None, notes),
+            )
+            db.commit()
+            flash("Vaccination record added.", "success")
+    return redirect(url_for("main.pet_health"))
 
 
 @main_bp.route("/clinic-appointments", methods=["GET", "POST"])
@@ -763,7 +1261,7 @@ def clinic_appointments():
             db.execute("BEGIN IMMEDIATE")
             current_selection = db.execute(
                 """
-                SELECT d.id AS doctor_id, s.id AS service_id
+                SELECT d.id AS doctor_id, d.full_name AS doctor_name, s.id AS service_id
                 FROM doctors d CROSS JOIN clinic_services s
                 WHERE d.id = ? AND d.is_active = 1
                   AND s.id = ? AND s.is_active = 1
@@ -795,6 +1293,11 @@ def clinic_appointments():
                             appointment_date, appointment_time, notes, doctor_id,
                             service_id, service["consultation_fee"],
                         ),
+                    )
+                    create_notification(
+                        db, session["user_id"], "Clinic appointment requested",
+                        f"{service['name']} on {appointment_date} at {appointment_time} with {current_selection['doctor_name']}.",
+                        "/clinic-appointments",
                     )
                     db.commit()
                     flash("Clinic appointment requested.", "success")
@@ -866,10 +1369,14 @@ def grooming_bookings():
         service_id = request.form.get("grooming_service_id", "").strip()
         booking_date = request.form.get("booking_date", "").strip()
         booking_time = request.form.get("booking_time", "").strip()
+        provider_raw = request.form.get("provider_id", "").strip()
+        pet_size = request.form.get("pet_size", "").strip()
         try:
             service_id = int(service_id)
+            provider_id = int(provider_raw) if provider_raw else None
         except ValueError:
             service_id = 0
+            provider_id = None
         service = db.execute(
             "SELECT * FROM grooming_services WHERE id = ? AND is_active = 1",
             (service_id,),
@@ -878,35 +1385,69 @@ def grooming_bookings():
             valid_date = date.fromisoformat(booking_date) >= date.today()
         except ValueError:
             valid_date = False
+        active_provider_count = db.execute(
+            "SELECT COUNT(*) FROM grooming_providers WHERE is_active = 1"
+        ).fetchone()[0]
         if pet_id is False:
             flash("Select one of your own pets.", "error")
         elif not service:
             flash("Select an available grooming package.", "error")
         elif not valid_date or not valid_time(booking_time):
             flash("Choose a future date and valid booking time.", "error")
+        elif active_provider_count and not provider_id:
+            flash("Select an available grooming provider.", "error")
         else:
             db.execute("BEGIN IMMEDIATE")
             service = db.execute(
                 "SELECT * FROM grooming_services WHERE id = ? AND is_active = 1",
                 (service_id,),
             ).fetchone()
+            provider = None
+            if provider_id:
+                provider = db.execute(
+                    "SELECT * FROM grooming_providers WHERE id = ? AND is_active = 1",
+                    (provider_id,),
+                ).fetchone()
             if not service:
                 db.rollback()
                 flash("That grooming package is no longer available.", "error")
+            elif provider_id and not provider:
+                db.rollback()
+                flash("That grooming provider is not available.", "error")
+            elif provider and not grooming_slot_available(
+                db, provider_id, booking_date, booking_time, service["duration_minutes"]
+            ):
+                db.rollback()
+                flash("That grooming time slot is not available. Choose another slot.", "error")
             else:
-                db.execute(
-                    """
-                    INSERT INTO grooming_bookings
-                        (user_id, pet_id, package, booking_date, booking_time,
-                         grooming_service_id, price_at_booking)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        session["user_id"], pet_id, service["name"], booking_date,
-                        booking_time, service_id, service["price"],
-                    ),
-                )
-                db.commit()
+                start_minutes = int(booking_time[:2]) * 60 + int(booking_time[3:5])
+                end_minutes = start_minutes + service["duration_minutes"]
+                end_time = f"{end_minutes // 60:02d}:{end_minutes % 60:02d}"
+                try:
+                    db.execute(
+                        """
+                        INSERT INTO grooming_bookings
+                            (user_id, pet_id, package, booking_date, booking_time,
+                             grooming_service_id, price_at_booking, provider_id,
+                             pet_size, booking_end_time)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            session["user_id"], pet_id, service["name"], booking_date,
+                            booking_time, service_id, service["price"], provider_id,
+                            pet_size[:40], end_time,
+                        ),
+                    )
+                    create_notification(
+                        db, session["user_id"], "Grooming booking requested",
+                        f"{service['name']} on {booking_date} at {booking_time}.",
+                        "/grooming-bookings",
+                    )
+                    db.commit()
+                except INTEGRITY_ERRORS:
+                    db.rollback()
+                    flash("That grooming time slot was just booked. Choose another slot.", "error")
+                    return redirect(url_for("main.grooming_bookings"))
                 flash("Grooming booking requested.", "success")
                 # Send booking confirmation email (non-blocking)
                 try:
@@ -933,10 +1474,14 @@ def grooming_bookings():
         (session["user_id"],),
     ).fetchall()
     services = db.execute(
-        "SELECT id, name, price, duration_minutes FROM grooming_services WHERE is_active = 1 ORDER BY name"
+        "SELECT id, name, price, duration_minutes, size_class FROM grooming_services WHERE is_active = 1 ORDER BY name"
+    ).fetchall()
+    providers = db.execute(
+        "SELECT id, full_name, bio FROM grooming_providers WHERE is_active = 1 ORDER BY full_name"
     ).fetchall()
     return render_template(
-        "grooming_bookings.html", pets=pets_list, bookings=bookings, services=services
+        "grooming_bookings.html", pets=pets_list, bookings=bookings,
+        services=services, providers=providers,
     )
 
 
@@ -952,6 +1497,10 @@ def boarding_reservations():
         check_in = request.form.get("check_in", "").strip()
         check_out = request.form.get("check_out", "").strip()
         special_notes = request.form.get("special_notes", "").strip()
+        feeding_instructions = request.form.get("feeding_instructions", "").strip()
+        emergency_contact_name = request.form.get("emergency_contact_name", "").strip()
+        emergency_contact_phone = request.form.get("emergency_contact_phone", "").strip()
+        vaccination_confirmed = 1 if request.form.get("vaccination_confirmed") else 0
         try:
             facility_id = int(facility_id)
         except ValueError:
@@ -972,6 +1521,12 @@ def boarding_reservations():
             flash("Select an available boarding facility.", "error")
         elif not valid_dates:
             flash("Select a valid stay between 1 and 365 nights.", "error")
+        elif facility["vaccination_required"] and not vaccination_confirmed:
+            flash("Confirm that your pet's vaccinations are current for this facility.", "error")
+        elif len(feeding_instructions) > 2000 or len(special_notes) > 2000:
+            flash("Keep care instructions under 2000 characters.", "error")
+        elif len(emergency_contact_name) > 120 or len(emergency_contact_phone) > 40:
+            flash("Enter valid emergency contact details.", "error")
         else:
             db.execute("BEGIN IMMEDIATE")
             facility = db.execute(
@@ -990,13 +1545,22 @@ def boarding_reservations():
                     """
                     INSERT INTO boarding_reservations
                         (user_id, pet_id, room_type, check_in, check_out,
-                         special_notes, facility_id, estimated_charge)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                         special_notes, facility_id, estimated_charge,
+                         feeding_instructions, emergency_contact_name,
+                         emergency_contact_phone, vaccination_confirmed)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session["user_id"], pet_id, facility["accommodation_type"],
                         check_in, check_out, special_notes, facility_id, total,
+                        feeding_instructions, emergency_contact_name,
+                        emergency_contact_phone, vaccination_confirmed,
                     ),
+                )
+                create_notification(
+                    db, session["user_id"], "Boarding reservation requested",
+                    f"{facility['name']} from {check_in} to {check_out}. Estimated total: ₹{total:.2f}.",
+                    "/boarding-reservations",
                 )
                 db.commit()
                 flash(f"Boarding reservation requested. Estimated total: ₹{total:.2f}.", "success")
@@ -1033,7 +1597,7 @@ def boarding_reservations():
         (session["user_id"],),
     ).fetchall()
     facilities = db.execute(
-        "SELECT id, name, accommodation_type, daily_rate, capacity FROM boarding_facilities WHERE is_active = 1 ORDER BY name"
+        "SELECT id, name, accommodation_type, daily_rate, capacity, photo_url, vaccination_required, checkin_time, checkout_time FROM boarding_facilities WHERE is_active = 1 ORDER BY name"
     ).fetchall()
     return render_template(
         "boarding_reservations.html", pets=pets_list,
@@ -1054,11 +1618,18 @@ def cancel_booking(booking_type, booking_id):
     if booking_type not in tables:
         abort(404)
     table, id_column = tables[booking_type]
-    cursor = get_db().execute(
-        f"UPDATE {table} SET status = 'Cancelled' WHERE {id_column} = ? AND user_id = ? AND status = 'Pending'",
+    db = get_db()
+    cursor = db.execute(
+        f"UPDATE {table} SET status = 'Cancelled' WHERE {id_column} = ? AND user_id = ? AND status IN ('Pending', 'Confirmed')",
         (booking_id, session["user_id"]),
     )
-    get_db().commit()
+    if cursor.rowcount:
+        create_notification(
+            db, session["user_id"], "Booking cancelled",
+            f"Your {booking_type} booking #{booking_id} was cancelled.",
+            "/dashboard",
+        )
+    db.commit()
     if cursor.rowcount:
         flash("Booking cancelled.", "success")
         # Send cancellation email (non-blocking)
@@ -1239,6 +1810,15 @@ def checkout():
             flash("Product stock changed. Review your cart and try again.", "error")
             return redirect(url_for("main.cart"))
     db.execute("DELETE FROM cart_items WHERE user_id = ?", (session["user_id"],))
+    db.execute(
+        "INSERT INTO order_events (order_id, status, note) VALUES (?, ?, ?)",
+        (order_id, "Pending confirmation", "Order request received. No online payment was processed."),
+    )
+    create_notification(
+        db, session["user_id"], f"Order #{order_id} received",
+        "Your order request was received. No online payment was processed.",
+        f"/orders/{order_id}",
+    )
     db.commit()
     flash("Order request submitted. No payment was processed.", "success")
     # Send order confirmation email (non-blocking)
@@ -1260,7 +1840,7 @@ def checkout():
             )
     except Exception:
         pass
-    return redirect(url_for("main.order_history"))
+    return redirect(url_for("main.order_detail", order_id=order_id))
 
 
 @main_bp.route("/orders")
@@ -1269,6 +1849,212 @@ def order_history():
     db = get_db()
     orders = db.execute("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC", (session["user_id"],)).fetchall()
     return render_template("orders.html", orders=orders)
+
+
+@main_bp.route("/orders/<int:order_id>")
+@login_required
+def order_detail(order_id):
+    db = get_db()
+    order = db.execute(
+        "SELECT * FROM orders WHERE id = ? AND user_id = ?", (order_id, session["user_id"])
+    ).fetchone()
+    if not order:
+        abort(404)
+    items = db.execute(
+        "SELECT * FROM order_items WHERE order_id = ? ORDER BY id", (order_id,)
+    ).fetchall()
+    events = db.execute(
+        "SELECT * FROM order_events WHERE order_id = ? ORDER BY created_at, id", (order_id,)
+    ).fetchall()
+    return render_template("order_detail.html", order=order, items=items, events=events)
+
+
+@main_bp.route("/wishlist")
+@login_required
+def wishlist():
+    items = get_db().execute(
+        "SELECT p.*, c.name AS category_name FROM wishlist_items w "
+        "JOIN products p ON p.id = w.product_id "
+        "LEFT JOIN product_categories c ON c.id = p.category_id "
+        "WHERE w.user_id = ? AND p.is_active = 1 ORDER BY w.created_at DESC",
+        (session["user_id"],),
+    ).fetchall()
+    return render_template("wishlist.html", items=items)
+
+
+@main_bp.route("/wishlist/toggle", methods=["POST"])
+@login_required
+def toggle_wishlist():
+    if not validate_csrf():
+        abort(403)
+    try:
+        product_id = int(request.form.get("product_id", ""))
+    except ValueError:
+        abort(404)
+    db = get_db()
+    product = db.execute(
+        "SELECT id FROM products WHERE id = ? AND is_active = 1", (product_id,)
+    ).fetchone()
+    if not product:
+        abort(404)
+    existing = db.execute(
+        "SELECT id FROM wishlist_items WHERE user_id = ? AND product_id = ?",
+        (session["user_id"], product_id),
+    ).fetchone()
+    if existing:
+        db.execute("DELETE FROM wishlist_items WHERE id = ?", (existing["id"],))
+        flash("Removed from wishlist.", "success")
+    else:
+        db.execute(
+            "INSERT INTO wishlist_items (user_id, product_id) VALUES (?, ?)",
+            (session["user_id"], product_id),
+        )
+        flash("Added to wishlist.", "success")
+    db.commit()
+    return redirect(request.form.get("next") or url_for("main.shop"))
+
+
+@main_bp.route("/notifications")
+@login_required
+def notifications():
+    rows = get_db().execute(
+        "SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
+        (session["user_id"],),
+    ).fetchall()
+    return render_template("notifications.html", notifications=rows)
+
+
+@main_bp.route("/notifications/<int:notification_id>/read", methods=["POST"])
+@login_required
+def read_notification(notification_id):
+    if not validate_csrf():
+        abort(403)
+    db = get_db()
+    row = db.execute(
+        "SELECT * FROM notifications WHERE id = ? AND user_id = ?",
+        (notification_id, session["user_id"]),
+    ).fetchone()
+    if not row:
+        abort(404)
+    db.execute("UPDATE notifications SET is_read = 1 WHERE id = ?", (notification_id,))
+    db.commit()
+    link = safe_next_url(row["link"])
+    return redirect(link or url_for("main.notifications"))
+
+
+@main_bp.route("/notifications/read-all", methods=["POST"])
+@login_required
+def read_all_notifications():
+    if not validate_csrf():
+        abort(403)
+    db = get_db()
+    db.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ?", (session["user_id"],))
+    db.commit()
+    flash("All notifications marked as read.", "success")
+    return redirect(url_for("main.notifications"))
+
+
+@main_bp.route("/grooming-availability")
+@login_required
+def grooming_availability():
+    db = get_db()
+    try:
+        provider_id = int(request.args.get("provider_id", ""))
+        service_id = int(request.args.get("service_id", ""))
+    except ValueError:
+        return {"slots": []}
+    day = request.args.get("date", "")
+    provider = db.execute(
+        "SELECT id FROM grooming_providers WHERE id = ? AND is_active = 1", (provider_id,)
+    ).fetchone()
+    service = db.execute(
+        "SELECT duration_minutes FROM grooming_services WHERE id = ? AND is_active = 1",
+        (service_id,),
+    ).fetchone()
+    if not provider or not service:
+        return {"slots": []}
+    return {
+        "slots": available_grooming_slots(db, provider_id, day, service["duration_minutes"])
+    }
+
+
+@main_bp.route("/reviews", methods=["GET", "POST"])
+@login_required
+def reviews():
+    db = get_db()
+    if request.method == "POST":
+        if not validate_csrf():
+            abort(403)
+        try:
+            rating = int(request.form.get("rating", "0"))
+        except ValueError:
+            rating = 0
+        title = request.form.get("title", "").strip()
+        body = request.form.get("body", "").strip()
+        if rating not in range(1, 6) or len(body) < 10 or len(body) > 2000 or len(title) > 120:
+            flash("Choose a rating from 1 to 5 and write at least 10 characters.", "error")
+        else:
+            db.execute(
+                "INSERT INTO reviews (user_id, rating, title, body) VALUES (?, ?, ?, ?)",
+                (session["user_id"], rating, title, body),
+            )
+            db.commit()
+            flash("Thank you. Your review will appear after moderation.", "success")
+            return redirect(url_for("main.reviews"))
+    my_reviews = db.execute(
+        "SELECT * FROM reviews WHERE user_id = ? ORDER BY created_at DESC",
+        (session["user_id"],),
+    ).fetchall()
+    approved = db.execute(
+        "SELECT r.*, u.full_name AS reviewer FROM reviews r JOIN users u ON u.id = r.user_id "
+        "WHERE r.status = 'Approved' ORDER BY r.created_at DESC LIMIT 30"
+    ).fetchall()
+    return render_template("reviews.html", my_reviews=my_reviews, approved=approved)
+
+
+@main_bp.route("/find-a-pet")
+def find_a_pet():
+    """Breed finder. No adoption listings exist, so none are shown."""
+    return render_template("find_a_pet.html")
+
+
+@main_bp.route("/resend-verification", methods=["POST"])
+@login_required
+def resend_verification():
+    if not validate_csrf():
+        abort(403)
+    db = get_db()
+    user = db.execute("SELECT * FROM users WHERE id = ?", (session["user_id"],)).fetchone()
+    mail_configured = bool(
+        current_app.config.get("MAIL_SERVER")
+        and not current_app.config.get("MAIL_SUPPRESS_SEND")
+    )
+    if not mail_configured:
+        flash("Email delivery is not configured on this site.", "error")
+    elif user and user["email_verified"]:
+        flash("Your email address is already verified.", "success")
+    else:
+        raw = create_auth_token(db, user["id"], "verify", hours=48)
+        db.commit()
+        link = url_for("main.verify_email", token=raw, _external=True)
+        send_email(user["email"], "Verify your PET HUB email", f"Confirm your email: {link}")
+        flash("Verification email sent.", "success")
+    return redirect(url_for("main.profile"))
+
+
+@main_bp.route("/privacy-policy")
+def privacy_policy():
+    return render_template("policy.html", policy="privacy")
+
+
+@main_bp.route("/terms-and-conditions")
+def terms():
+    return render_template("policy.html", policy="terms")
+
+
+@main_bp.route("/refund-cancellation-policy")
+def refund_policy():
+    return render_template("policy.html", policy="refund")
 
 
 def register_routes(app):

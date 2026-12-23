@@ -1,7 +1,7 @@
 {% extends "admin/shell.html" %}
 {% block title %}Doctors | PET HUB Admin{% endblock %}
 {% block admin_content %}
-<div class="admin-page-heading"><div><span class="section-tag">Clinic team</span><h1>Doctors &amp; availability</h1></div></div>
+<div class="admin-page-heading"><div><span class="section-tag">Clinic team</span><h1>Doctors &amp; availability</h1><p>Add only verified doctor details, qualifications and clinic information.</p></div></div>
 <form class="filter-bar" method="get" style="grid-template-columns: 1fr 120px 140px auto;">
     <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Name, email, specialty"></label>
     <label><span>Status</span><select name="active"><option value="">All</option><option value="1" {% if active_filter == '1' %}selected{% endif %}>Active</option><option value="0" {% if active_filter == '0' %}selected{% endif %}>Inactive</option></select></label>
@@ -12,26 +12,65 @@
     </select></label>
     <button class="btn btn-primary" type="submit">Apply</button>
 </form>
-<section class="admin-panel"><h2>Add doctor</h2><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor"><label>Full name<input name="full_name" required></label><label>Email<input name="email" type="email" required></label><label>Phone<input name="phone" required></label><label>Specialty<input name="specialty" required></label><button class="btn btn-primary">Add doctor</button></form></section>
-<section class="admin-panel"><h2>Doctor records</h2>{% for doctor in doctors %}
-<article class="admin-record"><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor"><input type="hidden" name="doctor_id" value="{{ doctor.id }}"><label>Name<input name="full_name" value="{{ doctor.full_name }}" required></label><label>Email<input name="email" type="email" value="{{ doctor.email }}" required></label><label>Phone<input name="phone" value="{{ doctor.phone }}" required></label><label>Specialty<input name="specialty" value="{{ doctor.specialty }}" required></label><button class="btn btn-outline btn-sm">Save changes</button></form>
-<form method="post" class="admin-action-form"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle_doctor"><input type="hidden" name="doctor_id" value="{{ doctor.id }}"><span class="status-pill">{{ "Active" if doctor.is_active else "Inactive" }}</span><button class="btn btn-sm {% if doctor.is_active %}btn-outline{% else %}btn-primary{% endif %}">{{ "Deactivate" if doctor.is_active else "Activate" }}</button></form>
-<form class="admin-form-grid admin-schedule-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="add_availability"><input type="hidden" name="doctor_id" value="{{ doctor.id }}"><label>Weekday<select name="weekday">{% for day in weekdays %}<option value="{{ loop.index0 }}">{{ day }}</option>{% endfor %}</select></label><label>Opens<input type="time" name="opens_at" required></label><label>Closes<input type="time" name="closes_at" required></label><label>Slot length (min)<input type="number" name="slot_minutes" value="30" min="10" max="240" required></label><button class="btn btn-primary btn-sm">Add hours</button></form>
-<ul class="admin-schedule-list">{% for item in availability if item.doctor_id == doctor.id %}<li>{{ weekdays[item.weekday] }} · {{ item.opens_at }}–{{ item.closes_at }} · {{ item.slot_minutes }} min<form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="remove_availability"><input type="hidden" name="doctor_id" value="{{ doctor.id }}"><input type="hidden" name="availability_id" value="{{ item.id }}"><button class="text-button">Remove</button></form></li>{% endfor %}</ul>
-</article>{% else %}<p class="muted">No doctors configured yet.</p>{% endfor %}</section>
+<section class="admin-panel"><h2>Add doctor</h2>
+<form class="admin-form-grid" method="post">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor">
+    <label>Full name<input name="full_name" required maxlength="120"></label>
+    <label>Email<input name="email" type="email" required maxlength="200"></label>
+    <label>Phone<input name="phone" required maxlength="40"></label>
+    <label>Primary specialty<input name="specialty" required maxlength="120"></label>
+    <label>Qualifications<input name="qualifications" maxlength="500" placeholder="Verified degrees and registration"></label>
+    <label>Specialisations<input name="specialisations" maxlength="500"></label>
+    <label>Clinic name<input name="clinic_name" maxlength="160"></label>
+    <label>Clinic address<input name="clinic_address" maxlength="300"></label>
+    <label>Photo URL (https:// or /static/images/)<input name="photo_url" maxlength="500"></label>
+    <button class="btn btn-primary">Add doctor</button>
+</form>
+</section>
+<section class="admin-panel"><h2>Doctor records</h2>
+{% for doctor in doctors %}
+<article class="admin-record">
+    <form class="admin-form-grid" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save_doctor"><input type="hidden" name="doctor_id" value="{{ doctor.id }}">
+        <label>Name<input name="full_name" value="{{ doctor.full_name }}" required maxlength="120"></label>
+        <label>Email<input name="email" type="email" value="{{ doctor.email }}" required maxlength="200"></label>
+        <label>Phone<input name="phone" value="{{ doctor.phone }}" required maxlength="40"></label>
+        <label>Primary specialty<input name="specialty" value="{{ doctor.specialty }}" required maxlength="120"></label>
+        <label>Qualifications<input name="qualifications" value="{{ doctor.qualifications or '' }}" maxlength="500"></label>
+        <label>Specialisations<input name="specialisations" value="{{ doctor.specialisations or '' }}" maxlength="500"></label>
+        <label>Clinic name<input name="clinic_name" value="{{ doctor.clinic_name or '' }}" maxlength="160"></label>
+        <label>Clinic address<input name="clinic_address" value="{{ doctor.clinic_address or '' }}" maxlength="300"></label>
+        <label>Photo URL<input name="photo_url" value="{{ doctor.photo_url or '' }}" maxlength="500"></label>
+        <button class="btn btn-outline btn-sm">Save changes</button>
+    </form>
+    <form method="post" class="admin-action-form">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle_doctor"><input type="hidden" name="doctor_id" value="{{ doctor.id }}">
+        <span class="status-pill">{{ "Active" if doctor.is_active else "Inactive" }}</span>
+        <button class="btn btn-sm {% if doctor.is_active %}btn-outline{% else %}btn-primary{% endif %}">{{ "Deactivate" if doctor.is_active else "Activate" }}</button>
+    </form>
+    <form class="admin-form-grid admin-schedule-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="add_availability"><input type="hidden" name="doctor_id" value="{{ doctor.id }}">
+        <label>Weekday<select name="weekday">{% for day in weekdays %}<option value="{{ loop.index0 }}">{{ day }}</option>{% endfor %}</select></label>
+        <label>Opens<input type="time" name="opens_at" required></label>
+        <label>Closes<input type="time" name="closes_at" required></label>
+        <label>Slot length (min)<input type="number" name="slot_minutes" value="30" min="10" max="240" required></label>
+        <button class="btn btn-primary btn-sm">Add hours</button>
+    </form>
+    <ul class="admin-schedule-list">
+        {% for item in availability if item.doctor_id == doctor.id %}
+        <li>{{ weekdays[item.weekday] }} · {{ item.opens_at }}–{{ item.closes_at }} · {{ item.slot_minutes }} min
+            <form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="remove_availability"><input type="hidden" name="doctor_id" value="{{ doctor.id }}"><input type="hidden" name="availability_id" value="{{ item.id }}"><button class="text-button">Remove</button></form>
+        </li>
+        {% endfor %}
+    </ul>
+</article>
+{% else %}<p class="muted">No doctors configured yet.</p>{% endfor %}
+</section>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Doctor pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('admin.doctors', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('admin.doctors', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} doctors)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('admin.doctors', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('admin.doctors', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

@@ -6,10 +6,48 @@ import sqlite3
 from flask import current_app, g, has_app_context
 import psycopg
 
+try:
+    from psycopg_pool import ConnectionPool
+except ImportError:  # Pooling is optional; direct connections still work.
+    ConnectionPool = None
+
 
 INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.IntegrityError)
 _POSTGRES_TRANSACTION_LOCK = 7_922_131_023_222_391
 _POSTGRES_SCHEMA_LOCK = 7_922_131_023_222_392
+_POSTGRES_POOLS = {}
+
+
+def get_connection_pool(database_url):
+    """Return a process-wide psycopg connection pool for the given URL."""
+    if ConnectionPool is None or not database_url:
+        return None
+    min_size = int(os.environ.get("DB_POOL_MIN_SIZE", "1"))
+    max_size = int(os.environ.get("DB_POOL_MAX_SIZE", "5"))
+    key = (database_url, min_size, max_size)
+    pool = _POSTGRES_POOLS.get(key)
+    if pool is None:
+        pool = ConnectionPool(
+            conninfo=database_url,
+            min_size=min_size,
+            max_size=max_size,
+            kwargs={"row_factory": _hybrid_row_factory},
+            open=False,
+            timeout=float(os.environ.get("DB_POOL_TIMEOUT", "10")),
+        )
+        pool.open()
+        _POSTGRES_POOLS[key] = pool
+    return pool
+
+
+def close_connection_pools():
+    """Close pooled PostgreSQL connections (used at shutdown and in tests)."""
+    while _POSTGRES_POOLS:
+        _, pool = _POSTGRES_POOLS.popitem()
+        try:
+            pool.close()
+        except Exception:
+            pass
 
 
 class HybridRow(dict):
@@ -161,6 +199,12 @@ def get_db_connection(db_path=None, database_url=None):
     if database_url is None and db_path is None and has_app_context():
         database_url = current_app.config.get("DATABASE_URL")
     if database_url:
+        try:
+            pool = get_connection_pool(database_url)
+        except Exception:
+            pool = None
+        if pool is not None:
+            return PostgresConnection(pool.getconn())
         return PostgresConnection(
             psycopg.connect(database_url, row_factory=_hybrid_row_factory)
         )
@@ -377,6 +421,8 @@ def init_db(db_path=None, database_url=None):
                 status TEXT NOT NULL DEFAULT 'Confirmed',
                 delivery_address TEXT NOT NULL,
                 payment_method TEXT NOT NULL DEFAULT 'Cash on Delivery',
+                payment_status TEXT NOT NULL DEFAULT 'Unpaid',
+                paid_at TEXT,
                 inventory_restocked INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -415,6 +461,106 @@ def init_db(db_path=None, database_url=None):
                 business_description TEXT,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                note TEXT NOT NULL DEFAULT '',
+                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                purpose TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS pet_vaccinations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pet_id INTEGER NOT NULL,
+                vaccine_name TEXT NOT NULL,
+                administered_on TEXT,
+                next_due_on TEXT,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (pet_id) REFERENCES pets(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                link TEXT,
+                is_read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS wishlist_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+                UNIQUE(user_id, product_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS order_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                title TEXT NOT NULL DEFAULT '',
+                body TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Pending',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                moderated_at TEXT,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_id INTEGER,
+                action TEXT NOT NULL,
+                details TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS grooming_providers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                bio TEXT NOT NULL DEFAULT '',
+                photo_url TEXT,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS grooming_provider_availability (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider_id INTEGER NOT NULL,
+                weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+                opens_at TEXT NOT NULL,
+                closes_at TEXT NOT NULL,
+                slot_minutes INTEGER NOT NULL DEFAULT 30 CHECK (slot_minutes BETWEEN 10 AND 240),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (provider_id) REFERENCES grooming_providers(id) ON DELETE CASCADE,
+                UNIQUE (provider_id, weekday, opens_at, closes_at)
+            );
             """
         )
 
@@ -427,17 +573,27 @@ def init_db(db_path=None, database_url=None):
             "grooming_bookings": {
                 "grooming_service_id": "INTEGER REFERENCES grooming_services(id) ON DELETE SET NULL",
                 "price_at_booking": "REAL",
+                "provider_id": "INTEGER REFERENCES grooming_providers(id) ON DELETE SET NULL",
+                "pet_size": "TEXT NOT NULL DEFAULT ''",
+                "booking_end_time": "TEXT",
             },
             "boarding_reservations": {
                 "facility_id": "INTEGER REFERENCES boarding_facilities(id) ON DELETE SET NULL",
                 "estimated_charge": "REAL",
                 "actual_check_in": "TEXT",
                 "actual_check_out": "TEXT",
+                "feeding_instructions": "TEXT NOT NULL DEFAULT ''",
+                "emergency_contact_name": "TEXT NOT NULL DEFAULT ''",
+                "emergency_contact_phone": "TEXT NOT NULL DEFAULT ''",
+                "vaccination_confirmed": "INTEGER NOT NULL DEFAULT 0",
             },
             "products": {
                 "category_id": "INTEGER REFERENCES product_categories(id) ON DELETE SET NULL",
                 "low_stock_threshold": "INTEGER NOT NULL DEFAULT 5",
                 "is_active": "INTEGER NOT NULL DEFAULT 1",
+                "brand": "TEXT NOT NULL DEFAULT ''",
+                "specifications": "TEXT NOT NULL DEFAULT ''",
+                "is_sample": "INTEGER NOT NULL DEFAULT 0",
             },
             "pets": {
                 "gender": "TEXT NOT NULL DEFAULT ''",
@@ -446,16 +602,58 @@ def init_db(db_path=None, database_url=None):
                 "profile_image": "TEXT",
                 "vaccination_info": "TEXT NOT NULL DEFAULT ''",
                 "medical_notes": "TEXT NOT NULL DEFAULT ''",
+                "allergies": "TEXT NOT NULL DEFAULT ''",
+                "current_medication": "TEXT NOT NULL DEFAULT ''",
+                "vet_name": "TEXT NOT NULL DEFAULT ''",
+                "vet_phone": "TEXT NOT NULL DEFAULT ''",
+                "vet_clinic": "TEXT NOT NULL DEFAULT ''",
             },
             "orders": {
                 "payment_method": "TEXT NOT NULL DEFAULT 'Cash on Delivery'",
+                "payment_status": "TEXT NOT NULL DEFAULT 'Unpaid'",
+                "paid_at": "TEXT",
                 "inventory_restocked": "INTEGER NOT NULL DEFAULT 0",
             },
             "order_items": {
                 "product_id": "INTEGER REFERENCES products(id) ON DELETE SET NULL",
             },
+            "users": {
+                "email_verified": "INTEGER NOT NULL DEFAULT 1",
+            },
+            "doctors": {
+                "qualifications": "TEXT NOT NULL DEFAULT ''",
+                "specialisations": "TEXT NOT NULL DEFAULT ''",
+                "photo_url": "TEXT",
+                "clinic_name": "TEXT NOT NULL DEFAULT ''",
+                "clinic_address": "TEXT NOT NULL DEFAULT ''",
+            },
+            "grooming_services": {
+                "size_class": "TEXT NOT NULL DEFAULT 'All sizes'",
+                "photo_url": "TEXT",
+            },
+            "boarding_facilities": {
+                "photo_url": "TEXT",
+                "vaccination_required": "INTEGER NOT NULL DEFAULT 0",
+                "checkin_time": "TEXT NOT NULL DEFAULT '14:00'",
+                "checkout_time": "TEXT NOT NULL DEFAULT '11:00'",
+            },
+            "contact_messages": {
+                "status": "TEXT NOT NULL DEFAULT 'New'",
+                "updated_at": "TEXT",
+            },
+            "business_settings": {
+                "facebook_url": "TEXT NOT NULL DEFAULT ''",
+                "instagram_url": "TEXT NOT NULL DEFAULT ''",
+            },
         }
-        for table, columns in additive_columns.items():
+        conn.execute(
+            "INSERT INTO schema_migrations (version, note) VALUES (1, 'initial schema') "
+            "ON CONFLICT(version) DO NOTHING"
+        )
+        migration_two_applied = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = 2"
+        ).fetchone() is not None
+        for table, columns in ({} if migration_two_applied else additive_columns).items():
             if is_postgres:
                 present = {
                     row["column_name"]
@@ -499,6 +697,19 @@ def init_db(db_path=None, database_url=None):
             CREATE INDEX IF NOT EXISTS idx_appointments_user ON appointments(user_id);
             CREATE INDEX IF NOT EXISTS idx_grooming_bookings_user ON grooming_bookings(user_id);
             CREATE INDEX IF NOT EXISTS idx_boarding_reservations_user ON boarding_reservations(user_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_grooming_unique_provider_slot
+                ON grooming_bookings(provider_id, booking_date, booking_time)
+                WHERE provider_id IS NOT NULL AND status != 'Cancelled';
+            CREATE INDEX IF NOT EXISTS idx_grooming_bookings_provider
+                ON grooming_bookings(provider_id, booking_date, status);
+            CREATE INDEX IF NOT EXISTS idx_pet_vaccinations_pet ON pet_vaccinations(pet_id);
+            CREATE INDEX IF NOT EXISTS idx_pet_vaccinations_due ON pet_vaccinations(next_due_on);
+            CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
+            CREATE INDEX IF NOT EXISTS idx_wishlist_user ON wishlist_items(user_id);
+            CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id);
+            CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
+            CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
+            CREATE INDEX IF NOT EXISTS idx_audit_admin ON admin_audit_log(admin_id, created_at);
             """
         )
 
@@ -519,7 +730,7 @@ def init_db(db_path=None, database_url=None):
                     "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
                 )
             }
-        if "boarding_bookings" not in existing_names:
+        if not migration_two_applied and "boarding_bookings" not in existing_names:
             conn.execute(
                 """
                 CREATE VIEW boarding_bookings AS
@@ -549,6 +760,14 @@ def init_db(db_path=None, database_url=None):
             """
         )
 
+        conn.execute(
+            """
+            INSERT INTO schema_migrations (version, note)
+            VALUES (2, 'platform transformation')
+            ON CONFLICT(version) DO NOTHING
+            """
+        )
+
         if conn.execute("SELECT COUNT(*) FROM clinic_services").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO clinic_services (name, description, consultation_fee) VALUES (?, ?, ?)",
@@ -571,15 +790,22 @@ def init_db(db_path=None, database_url=None):
             )
 
         if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
+            from database.content import SHOP_CATEGORIES
+
+            for name in SHOP_CATEGORIES:
+                conn.execute(
+                    "INSERT INTO product_categories (name) VALUES (?) ON CONFLICT(name) DO NOTHING",
+                    (name,),
+                )
             conn.executemany(
-                "INSERT INTO products (name, category, description, price, stock, is_featured) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO products (name, category, description, price, stock, is_featured, is_sample) VALUES (?, ?, ?, ?, ?, ?, 1)",
                 [
-                    ("Complete Adult Dog Food", "Food", "Balanced everyday nutrition for adult dogs.", 899.00, 25, 1),
-                    ("Premium Cat Kibble", "Food", "Protein-rich dry food for active adult cats.", 749.00, 20, 1),
-                    ("Natural Training Treats", "Treats", "Small, wholesome treats for positive training.", 299.00, 40, 1),
-                    ("Adjustable Comfort Collar", "Accessories", "Soft, durable and easy-to-adjust everyday collar.", 349.00, 30, 1),
-                    ("Interactive Puzzle Toy", "Toys", "Mental enrichment toy for curious dogs and cats.", 499.00, 18, 1),
-                    ("Cozy Washable Bed", "Accessories", "Supportive padded bed for restful sleep.", 1299.00, 12, 1),
+                    ("Complete Adult Dog Food", "Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 899.00, 25, 1),
+                    ("Premium Cat Kibble", "Food", "Demonstration product. Confirm the real brand, price and stock before selling.", 749.00, 20, 1),
+                    ("Natural Training Treats", "Treats", "Demonstration product. Confirm the real brand, price and stock before selling.", 299.00, 40, 1),
+                    ("Adjustable Comfort Collar", "Accessories", "Demonstration product. Confirm the real brand, price and stock before selling.", 349.00, 30, 1),
+                    ("Interactive Puzzle Toy", "Toys", "Demonstration product. Confirm the real brand, price and stock before selling.", 499.00, 18, 1),
+                    ("Cozy Washable Bed", "Accessories", "Demonstration product. Confirm the real brand, price and stock before selling.", 1299.00, 12, 1),
                 ],
             )
 

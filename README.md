@@ -41,6 +41,44 @@ credentials. Customer accounts are stored separately and cannot grant
 themselves administrator access. Keep the provisioned database and production
 session key private.
 
+## Environment variables
+
+Copy `.env.example` to `.env` for local use. Never commit `.env` or real keys.
+
+- `SECRET_KEY`: long random session key. Required in production.
+- `DATABASE_URL`: pooled Neon PostgreSQL connection string. Required on Vercel.
+- `DATABASE_PATH`: optional local SQLite file path for development.
+- `BLOB_READ_WRITE_TOKEN`: Vercel Blob token for persistent image uploads.
+- `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USERNAME`, `MAIL_PASSWORD`,
+  `MAIL_DEFAULT_SENDER`, `MAIL_SUPPRESS_SEND`: optional SMTP email delivery.
+  When SMTP is not configured, emails are logged and reported as not sent.
+- `DB_POOL_MIN_SIZE`, `DB_POOL_MAX_SIZE`, `DB_POOL_TIMEOUT`: optional PostgreSQL
+  pool tuning.
+
+## Database connection check
+
+After setting `DATABASE_URL` (or locally with SQLite), run:
+
+```powershell
+flask --app app check-database
+```
+
+The command tests the connection and prints only the backend, host and database
+name. It never prints the username, password or full connection string.
+
+## Database backup and migrations
+
+- Back up the Neon database before schema changes (for example with
+  `pg_dump "$DATABASE_URL" --format=custom --file=pet_hub_backup.dump`).
+- Back up the local SQLite file by copying `database/pet_hub.db` while the app
+  is stopped.
+- On startup the app creates missing tables and applies additive columns and
+  indexes. It does not drop tables or delete records. Back up first anyway.
+- The schema initializer does not import old SQLite rows into PostgreSQL.
+  Plan any data import separately before switching production.
+- Pending schema work is listed in `schema_migrations`. New steps must be
+  additive and safe to run more than once.
+
 ## Tests
 
 Install the test tools and run the isolated tests with:
@@ -52,7 +90,19 @@ python -m pytest -v
 
 Tests use temporary databases and do not write to the local development
 database. `pip check` verifies installed package metadata; `requirements.txt`
-lists Flask, Werkzeug, and the PostgreSQL driver.
+lists Flask, Werkzeug, the PostgreSQL driver and pool, and `requirements-dev.txt`
+adds pytest and the optional Playwright package.
+
+To run the browser check and capture screenshots at mobile and desktop widths:
+
+```powershell
+$env:PYTHONPATH = "."
+playwright install chromium   # once, or use an installed Chrome
+python tools/browser_check.py
+```
+
+The script uses temporary data, saves screenshots and a JSON report under
+`artifacts/`, and needs a local Chrome install. `artifacts/` is not committed.
 
 ## Production and Vercel limitations
 

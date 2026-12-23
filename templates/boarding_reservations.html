@@ -1,10 +1,47 @@
 {% extends "base.html" %}
-{% block title %}Boarding Reservations{% endblock %}
+{% block title %}Boarding Reservations | PET HUB{% endblock %}
 {% block content %}
 <section class="dashboard-section"><div class="container dashboard-layout">
-<aside class="dashboard-nav"><a href="{{ url_for('main.dashboard') }}">Overview</a><a href="{{ url_for('main.profile') }}">My profile</a><a href="{{ url_for('main.pets') }}">My pets</a><a href="{{ url_for('main.clinic_appointments') }}">Appointments</a><a href="{{ url_for('main.grooming_bookings') }}">Grooming</a><a class="active" href="{{ url_for('main.boarding_reservations') }}">Boarding</a><a href="{{ url_for('main.cart') }}">Cart</a><a href="{{ url_for('main.order_history') }}">Orders</a></aside>
-<div class="dashboard-content"><span class="section-tag">Pet boarding</span><h1>Boarding reservations</h1><div class="dashboard-cards">
-<form class="form-card" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="form-grid"><label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label><label>Facility<select name="facility_id" required><option value="">Select a facility</option>{% for facility in facilities %}<option value="{{ facility.id }}">{{ facility.name }} · {{ facility.accommodation_type }} · ₹{{ "%.2f"|format(facility.daily_rate) }}/night · capacity {{ facility.capacity }}</option>{% endfor %}</select></label><label>Check-in<input name="check_in" type="date" required></label><label>Check-out (exclusive)<input name="check_out" type="date" required></label></div><label>Special care notes<textarea name="special_notes" rows="3"></textarea></label><button class="btn btn-primary" type="submit" {% if not facilities %}disabled{% endif %}>Request reservation</button></form>
-<div><h3>Reservation history</h3>{% if reservations %}<ul class="compact-list">{% for item in reservations %}<li><strong>{{ item.facility_name or item.room_type }}{% if item.pet_name %} · {{ item.pet_name }}{% endif %}</strong><span>{{ item.check_in }} to {{ item.check_out }} · {% if item.estimated_charge is not none %}Estimated ₹{{ "%.2f"|format(item.estimated_charge) }} · {% endif %}{{ item.status }}</span>{% if item.status == "Pending" %}<form method="post" action="{{ url_for('main.cancel_booking', booking_type='boarding', booking_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">Cancel request</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty-state"><p>No reservations yet.</p></div>{% endif %}</div>
-</div></div></div></section>
+  <aside class="dashboard-nav" aria-label="Account navigation">
+    <a href="{{ url_for('main.dashboard') }}">Overview</a><a href="{{ url_for('main.profile') }}">My profile</a><a href="{{ url_for('main.pets') }}">My pets</a><a href="{{ url_for('main.pet_health') }}">Health records</a><a href="{{ url_for('main.clinic_appointments') }}">Appointments</a><a href="{{ url_for('main.grooming_bookings') }}">Grooming</a><a class="active" href="{{ url_for('main.boarding_reservations') }}">Boarding</a><a href="{{ url_for('main.wishlist') }}">Wishlist</a><a href="{{ url_for('main.cart') }}">Cart</a><a href="{{ url_for('main.order_history') }}">Orders</a><a href="{{ url_for('main.notifications') }}">Notifications</a>
+  </aside>
+  <div class="dashboard-content">
+    <span class="section-tag">Boarding suites</span><h1>Boarding reservations</h1>
+    <div class="dashboard-cards">
+      <form class="form-card" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label>
+          <label>Facility<select name="facility_id" required><option value="">Select a facility</option>{% for item in facilities %}<option value="{{ item.id }}">{{ item.name }} — ₹{{ "%.2f"|format(item.daily_rate) }}/night ({{ item.accommodation_type }})</option>{% endfor %}</select></label>
+          <label>Check-in<input name="check_in" type="date" required></label>
+          <label>Check-out<input name="check_out" type="date" required></label>
+          <label class="form-grid-wide">Feeding and care instructions<textarea name="feeding_instructions" rows="3" maxlength="2000" placeholder="Feeding schedule, medication, routines, special care"></textarea></label>
+          <label>Emergency contact name<input name="emergency_contact_name" maxlength="120"></label>
+          <label>Emergency contact phone<input name="emergency_contact_phone" maxlength="40"></label>
+          <label class="form-grid-wide checkbox-line"><input type="checkbox" name="vaccination_confirmed" value="1"> I confirm my pet's vaccinations are current for the selected facility (required where the facility requires it).</label>
+          <label class="form-grid-wide">Special notes<textarea name="special_notes" rows="2" maxlength="2000"></textarea></label>
+        </div>
+        <button class="btn btn-primary" type="submit" {% if not facilities %}disabled{% endif %}>Request reservation</button>
+      </form>
+      <div>
+        <h3>Reservation history</h3>
+        {% if reservations %}
+        <ul class="compact-list">
+          {% for item in reservations %}
+          <li>
+            <strong>{{ item.facility_name or item.room_type }}{% if item.pet_name %} · {{ item.pet_name }}{% endif %}</strong>
+            <span>{{ item.check_in }} to {{ item.check_out }} · {{ item.status }}{% if item.estimated_charge is not none %} · ₹{{ "%.2f"|format(item.estimated_charge) }}{% endif %}</span>
+            {% if item.status in ["Pending", "Confirmed"] %}
+            <form method="post" action="{{ url_for('main.cancel_booking', booking_type='boarding', booking_id=item.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">Cancel reservation</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="empty-state"><p>No boarding reservations yet.</p></div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div></section>
 {% endblock %}

@@ -1,5 +1,47 @@
 {% extends "base.html" %}
-{% block title %}My Profile{% endblock %}
+{% block title %}My Profile | PET HUB{% endblock %}
 {% block content %}
-<section class="dashboard-section"><div class="container dashboard-layout"><aside class="dashboard-nav"><a href="{{ url_for('main.dashboard') }}">Overview</a><a class="active" href="{{ url_for('main.profile') }}">My profile</a><a href="{{ url_for('main.pets') }}">My pets</a><a href="{{ url_for('main.clinic_appointments') }}">Appointments</a><a href="{{ url_for('main.grooming_bookings') }}">Grooming</a><a href="{{ url_for('main.boarding_reservations') }}">Boarding</a><a href="{{ url_for('main.cart') }}">Cart</a><a href="{{ url_for('main.order_history') }}">Orders</a></aside><div class="dashboard-content"><span class="section-tag">Account</span><h1>My profile</h1><form class="form-card" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="form-grid"><label>Full name<input name="full_name" value="{{ user.full_name }}" required></label><label>Email<input name="email" type="email" value="{{ user.email }}" required></label><label>Phone number<input name="phone" value="{{ user.phone }}" required></label></div><button class="btn btn-primary" type="submit">Save changes</button></form></div></div></section>
+<section class="dashboard-section"><div class="container dashboard-layout">
+  <aside class="dashboard-nav" aria-label="Account navigation">
+    <a href="{{ url_for('main.dashboard') }}">Overview</a>
+    <a class="active" href="{{ url_for('main.profile') }}">My profile</a>
+    <a href="{{ url_for('main.pets') }}">My pets</a>
+    <a href="{{ url_for('main.pet_health') }}">Health records</a>
+    <a href="{{ url_for('main.clinic_appointments') }}">Appointments</a>
+    <a href="{{ url_for('main.grooming_bookings') }}">Grooming</a>
+    <a href="{{ url_for('main.boarding_reservations') }}">Boarding</a>
+    <a href="{{ url_for('main.order_history') }}">Orders</a>
+    <a href="{{ url_for('main.notifications') }}">Notifications</a>
+  </aside>
+  <div class="dashboard-content">
+    <span class="section-tag">Account</span>
+    <h1>My profile</h1>
+    <form class="form-card" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="form-grid">
+        <label>Full name<input name="full_name" value="{{ user.full_name }}" required maxlength="120"></label>
+        <label>Email<input name="email" type="email" value="{{ user.email }}" required maxlength="200"></label>
+        <label>Phone number<input name="phone" value="{{ user.phone }}" required maxlength="40"></label>
+      </div>
+      <button class="btn btn-primary" type="submit">Save changes</button>
+    </form>
+    <div class="info-card">
+      <h3>Email verification</h3>
+      {% if user.email_verified %}
+      <p>Your email address is verified.</p>
+      {% else %}
+      <p>Your email address is not verified. Check your inbox for the link we sent, or request a new one.</p>
+      <form method="post" action="{{ url_for('main.resend_verification') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-outline btn-sm" type="submit">Resend verification email</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="info-card">
+      <h3>Password</h3>
+      <p>Forgot your password or want to change it? Request a reset link by email.</p>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('main.forgot_password') }}">Reset password</a>
+    </div>
+  </div>
+</div></section>
 {% endblock %}

@@ -1,6 +1,7 @@
 /**
- * PET HUB — Stage 1 Foundation JavaScript
- * Handles responsive mobile navigation, header scroll elevation, and footer year.
+ * PET HUB — shared site JavaScript.
+ * Handles responsive mobile navigation, header elevation, footer year,
+ * confirmation dialogs and the vaccination form target pet.
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -46,4 +47,27 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".flash-message").forEach((message) => {
         window.setTimeout(() => message.remove(), 5000);
     });
+
+    // Confirmation dialogs without inline event handlers (blocked by CSP)
+    document.querySelectorAll("form[data-confirm]").forEach((form) => {
+        form.addEventListener("submit", (event) => {
+            if (!window.confirm(form.dataset.confirm || "Are you sure?")) {
+                event.preventDefault();
+            }
+        });
+    });
+
+    // Send the vaccination form to the selected pet's URL
+    const vaccinationForm = document.getElementById("vaccination-form");
+    if (vaccinationForm && vaccinationForm.dataset.vaccinationAction) {
+        vaccinationForm.addEventListener("submit", () => {
+            const petField = vaccinationForm.querySelector('select[name="pet_id"]');
+            if (petField && petField.value) {
+                vaccinationForm.action = vaccinationForm.dataset.vaccinationAction.replace(
+                    "__PET_ID__",
+                    encodeURIComponent(petField.value)
+                );
+            }
+        });
+    }
 });

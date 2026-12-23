@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Photo not available">
+  <rect width="800" height="600" fill="#EAEFE7"/>
+  <circle cx="400" cy="270" r="86" fill="#173F35" opacity="0.15"/>
+  <path d="M360 300c0-30 20-56 40-56s40 26 40 56c0 18-12 30-24 30-6 0-10-3-16-3s-10 3-16 3c-12 0-24-12-24-30z" fill="#173F35" opacity="0.55"/>
+  <circle cx="352" cy="236" r="16" fill="#173F35" opacity="0.55"/>
+  <circle cx="386" cy="212" r="17" fill="#173F35" opacity="0.55"/>
+  <circle cx="430" cy="212" r="17" fill="#173F35" opacity="0.55"/>
+  <circle cx="464" cy="236" r="16" fill="#173F35" opacity="0.55"/>
+  <text x="400" y="430" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" fill="#375046">Photo not available</text>
+</svg>

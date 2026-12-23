@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Pet Health Records | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container dashboard-layout">
+  <aside class="dashboard-nav" aria-label="Account navigation">
+    <a href="{{ url_for('main.dashboard') }}">Overview</a>
+    <a href="{{ url_for('main.profile') }}">My profile</a>
+    <a href="{{ url_for('main.pets') }}">My pets</a>
+    <a class="active" href="{{ url_for('main.pet_health') }}">Health records</a>
+    <a href="{{ url_for('main.clinic_appointments') }}">Appointments</a>
+    <a href="{{ url_for('main.grooming_bookings') }}">Grooming</a>
+    <a href="{{ url_for('main.boarding_reservations') }}">Boarding</a>
+    <a href="{{ url_for('main.wishlist') }}">Wishlist</a>
+    <a href="{{ url_for('main.cart') }}">Cart</a>
+    <a href="{{ url_for('main.order_history') }}">Orders</a>
+    <a href="{{ url_for('main.notifications') }}">Notifications</a>
+  </aside>
+  <div class="dashboard-content">
+    <span class="section-tag">Health dashboard</span>
+    <h1>Pet health records</h1>
+    <div class="dashboard-cards">
+      <article class="info-card">
+        <h3>Vaccination reminders</h3>
+        {% if reminders %}
+        <ul class="compact-list">
+          {% for item in reminders %}
+          <li><strong>{{ item.pet_name }} · {{ item.vaccine_name }}</strong><span>Next due {{ item.next_due_on }}{% if item.next_due_on < today %} · overdue{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="muted">No vaccinations due in the next 60 days.</p>{% endif %}
+      </article>
+      <article class="info-card">
+        <h3>Upcoming appointments</h3>
+        {% if appointments %}
+        <ul class="compact-list">{% for item in appointments %}<li><strong>{{ item.service_type }} · {{ item.pet_name or 'General' }}</strong><span>{{ item.appointment_date }} at {{ item.appointment_time }} · {{ item.status }}{% if item.doctor_name %} · {{ item.doctor_name }}{% endif %}</span></li>{% endfor %}</ul>
+        {% else %}<p class="muted">No upcoming appointments.</p>{% endif %}
+      </article>
+      <article class="info-card">
+        <h3>Medication and allergies</h3>
+        {% for pet in pets %}
+        <div class="health-pet-block">
+          <strong>{{ pet.name }}</strong>
+          <p><span class="muted">Allergies:</span> {{ pet.allergies or 'None recorded' }}</p>
+          <p><span class="muted">Medication:</span> {{ pet.current_medication or 'None recorded' }}</p>
+          <p><span class="muted">Vet:</span> {{ pet.vet_name or 'Not recorded' }}{% if pet.vet_phone %} · {{ pet.vet_phone }}{% endif %}{% if pet.vet_clinic %} · {{ pet.vet_clinic }}{% endif %}</p>
+        </div>
+        {% else %}<p class="muted">Add a pet to track health details.</p>{% endfor %}
+      </article>
+    </div>
+
+    <article class="form-card">
+      <h2>Add a vaccination record</h2>
+      {% if pets %}
+      <form method="post" action="{{ url_for('main.pet_vaccinations', pet_id=pets[0].id) }}" id="vaccination-form" data-vaccination-action="/pets/__PET_ID__/vaccinations">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="add">
+        <div class="form-grid">
+          <label>Pet<select name="pet_id" required>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label>
+          <label>Vaccine name<input name="vaccine_name" required maxlength="120" placeholder="e.g. Rabies"></label>
+          <label>Date administered<input name="administered_on" type="date"></label>
+          <label>Next due date<input name="next_due_on" type="date"></label>
+          <label class="form-grid-wide">Notes<textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+        </div>
+        <button class="btn btn-primary" type="submit">Add vaccination record</button>
+      </form>
+      {% else %}<p class="muted">Add a pet first.</p>{% endif %}
+    </article>
+
+    <article class="info-card">
+      <h2>All vaccination records</h2>
+      {% if vaccinations %}
+      <ul class="compact-list">
+        {% for item in vaccinations %}
+        <li>
+          <strong>{{ item.pet_name }} · {{ item.vaccine_name }}</strong>
+          <span>Given: {{ item.administered_on or '—' }} · Next due: {{ item.next_due_on or '—' }}{% if item.notes %} · {{ item.notes }}{% endif %}</span>
+          <form method="post" action="{{ url_for('main.pet_vaccinations', pet_id=item.pet_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="vaccination_id" value="{{ item.id }}">
+            <button class="text-button" type="submit">Remove record</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">No vaccination records yet.</p>{% endif %}
+    </article>
+  </div>
+</div></section>
+{% endblock %}

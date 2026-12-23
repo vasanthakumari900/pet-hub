@@ -7,18 +7,20 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 import click
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.business import (
     available_doctor_slots,
     boarding_capacity_available,
+    create_notification,
     login_is_throttled,
     record_login_attempt,
     valid_time,
 )
 from database.db import INTEGRITY_ERRORS, get_db
-from services.images import save_uploaded_image as save_image
+from services.email import send_booking_confirmation, send_order_status_update
+from services.storage import StorageError, upload_public_image
 
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -30,14 +32,26 @@ ORDER_STATUSES = {
     "Pending confirmation", "Processing", "Ready for pickup", "Shipped",
     "Completed", "Cancelled",
 }
+PAYMENT_STATUSES = {"Unpaid", "Paid"}
+
+def log_admin_action(db, action, details=""):
+    """Record a sensitive administrator action in the audit log."""
+    db.execute(
+        "INSERT INTO admin_audit_log (admin_id, action, details) VALUES (?, ?, ?)",
+        (session.get("admin_id"), action[:120], str(details)[:1000]),
+    )
+
 
 def save_uploaded_image(file):
-    if not current_app.config.get("UPLOADS_ENABLED", True):
+    if not file or not file.filename:
         return None
-    filename = save_image(
-        file, current_app.config["PRODUCT_UPLOAD_FOLDER"]
+    if not current_app.config.get("UPLOADS_ENABLED", True):
+        raise StorageError(
+            "Image uploads are disabled because persistent storage is not configured."
+        )
+    return upload_public_image(
+        file, "products", current_app.config["PRODUCT_UPLOAD_FOLDER"]
     )
-    return f"/static/uploads/products/{filename}" if filename else None
 
 
 def admin_csrf_token():
@@ -86,7 +100,11 @@ def inject_admin_context():
             "SELECT id, email, full_name FROM admins WHERE id = ? AND is_active = 1",
             (admin_id,),
         ).fetchone()
-    return {"admin_user": admin, "admin_csrf_token": admin_csrf_token}
+    return {
+        "admin_user": admin,
+        "admin_csrf_token": admin_csrf_token,
+        "csp_nonce": getattr(g, "csp_nonce", ""),
+    }
 
 
 def _integer(value, minimum=0, maximum=None):
@@ -181,11 +199,20 @@ def dashboard():
         ).fetchone()[0],
     }
 
-    # Total completed order value
-    completed_value = db.execute(
-        "SELECT COALESCE(SUM(total), 0) FROM orders WHERE status = 'Completed'"
+    # Recorded payments only. Orders are COD/pickup requests until an
+    # administrator records that payment was received.
+    stats["paid_revenue"] = db.execute(
+        "SELECT COALESCE(SUM(total), 0) FROM orders "
+        "WHERE payment_status = 'Paid' AND status != 'Cancelled'"
     ).fetchone()[0]
-    stats["completed_value"] = completed_value
+    stats["paid_orders"] = db.execute(
+        "SELECT COUNT(*) FROM orders "
+        "WHERE payment_status = 'Paid' AND status != 'Cancelled'"
+    ).fetchone()[0]
+    stats["unpaid_value"] = db.execute(
+        "SELECT COALESCE(SUM(total), 0) FROM orders "
+        "WHERE payment_status != 'Paid' AND status != 'Cancelled'"
+    ).fetchone()[0]
 
     # Pending orders count
     pending_orders = db.execute(
@@ -210,12 +237,13 @@ def dashboard():
     ).fetchall()
     stats["monthly_orders"] = {row["month"]: row["count"] for row in monthly_orders}
 
-    # Monthly sales (last 12 months)
+    # Monthly recorded payments (last 12 months); unpaid requests are excluded.
     monthly_sales = db.execute(
         f"""
         SELECT SUBSTR(created_at, 1, 7) as month, COALESCE(SUM(total), 0) as total
         FROM orders
         WHERE created_at >= {month_cutoff}
+          AND payment_status = 'Paid' AND status != 'Cancelled'
         GROUP BY month
         ORDER BY month
         """
@@ -360,20 +388,45 @@ def doctors():
                 email = request.form.get("email", "").strip().lower()
                 phone = request.form.get("phone", "").strip()
                 specialty = request.form.get("specialty", "").strip()
-                if len(name) < 2 or not EMAIL_PATTERN.match(email) or len(phone) < 7 or not specialty:
-                    flash("Enter a valid name, email, phone and specialty.", "error")
+                qualifications = request.form.get("qualifications", "").strip()
+                specialisations = request.form.get("specialisations", "").strip()
+                clinic_name = request.form.get("clinic_name", "").strip()
+                clinic_address = request.form.get("clinic_address", "").strip()
+                photo_url = _image_reference(request.form.get("photo_url"))
+                if (
+                    len(name) < 2 or len(name) > 120 or not EMAIL_PATTERN.match(email)
+                    or len(email) > 200 or len(phone) < 7 or len(phone) > 40 or not specialty
+                    or len(specialty) > 120 or len(qualifications) > 500
+                    or len(specialisations) > 500 or len(clinic_name) > 160
+                    or len(clinic_address) > 300 or photo_url is None
+                ):
+                    flash("Enter a valid name, email, phone, specialty and safe photo URL.", "error")
                 elif doctor_id:
                     db.execute(
-                        "UPDATE doctors SET full_name = ?, email = ?, phone = ?, specialty = ? WHERE id = ?",
-                        (name, email, phone, specialty, doctor_id),
+                        """
+                        UPDATE doctors SET full_name = ?, email = ?, phone = ?, specialty = ?,
+                            qualifications = ?, specialisations = ?, clinic_name = ?,
+                            clinic_address = ?, photo_url = ?
+                        WHERE id = ?
+                        """,
+                        (name, email, phone, specialty, qualifications, specialisations,
+                         clinic_name, clinic_address, photo_url, doctor_id),
                     )
+                    log_admin_action(db, "doctor.update", f"Doctor #{doctor_id}: {name}")
                     db.commit()
                     flash("Doctor updated.", "success")
                 else:
-                    db.execute(
-                        "INSERT INTO doctors (full_name, email, phone, specialty) VALUES (?, ?, ?, ?)",
-                        (name, email, phone, specialty),
+                    cursor = db.execute(
+                        """
+                        INSERT INTO doctors
+                            (full_name, email, phone, specialty, qualifications,
+                             specialisations, clinic_name, clinic_address, photo_url)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (name, email, phone, specialty, qualifications, specialisations,
+                         clinic_name, clinic_address, photo_url),
                     )
+                    log_admin_action(db, "doctor.create", f"Doctor: {name}")
                     db.commit()
                     flash("Doctor added.", "success")
             elif action == "toggle_doctor" and doctor_id:
@@ -381,6 +434,7 @@ def doctors():
                     "UPDATE doctors SET is_active = CASE is_active WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
                     (doctor_id,),
                 )
+                log_admin_action(db, "doctor.toggle", f"Doctor #{doctor_id}")
                 db.commit()
                 flash("Doctor status updated.", "success")
             elif action == "add_availability" and doctor_id:
@@ -610,6 +664,12 @@ def appointments():
                 "UPDATE appointments SET status = ?, doctor_id = COALESCE(?, doctor_id) WHERE id = ?",
                 (status, doctor_id, appointment_id),
             )
+            create_notification(
+                db, appointment["user_id"], "Appointment updated",
+                f"Your clinic appointment on {appointment['appointment_date']} at {appointment['appointment_time']} is now: {status}.",
+                "/clinic-appointments",
+            )
+            log_admin_action(db, "appointment.status", f"Appointment #{appointment_id}: {status}")
             db.commit()
             flash("Appointment updated.", "success")
         return redirect(url_for("admin.appointments"))
@@ -692,6 +752,7 @@ def grooming_services():
                 "UPDATE grooming_services SET is_active = 1 - is_active WHERE id = ?",
                 (service_id,),
             )
+            log_admin_action(db, "grooming_service.toggle", f"Service #{service_id}")
             db.commit()
             flash("Grooming service status updated.", "success")
         elif action == "save":
@@ -699,20 +760,35 @@ def grooming_services():
             description = request.form.get("description", "").strip()
             price = _money(request.form.get("price"))
             duration = _integer(request.form.get("duration_minutes"), 10, 600)
-            if not name or price is None or duration is None:
-                flash("Enter a package name, valid price and duration.", "error")
+            size_class = request.form.get("size_class", "All sizes").strip() or "All sizes"
+            photo_url = _image_reference(request.form.get("photo_url"))
+            if (
+                not name or len(name) > 120 or len(description) > 1000
+                or price is None or duration is None or len(size_class) > 60 or photo_url is None
+            ):
+                flash("Enter a package name, valid price, duration and safe photo URL.", "error")
             else:
                 try:
                     if service_id:
                         db.execute(
-                            "UPDATE grooming_services SET name = ?, description = ?, price = ?, duration_minutes = ? WHERE id = ?",
-                            (name, description, price, duration, service_id),
+                            """
+                            UPDATE grooming_services SET name = ?, description = ?, price = ?,
+                                duration_minutes = ?, size_class = ?, photo_url = ?
+                            WHERE id = ?
+                            """,
+                            (name, description, price, duration, size_class, photo_url, service_id),
                         )
+                        log_admin_action(db, "grooming_service.update", f"Service #{service_id}: {name}")
                     else:
                         db.execute(
-                            "INSERT INTO grooming_services (name, description, price, duration_minutes) VALUES (?, ?, ?, ?)",
-                            (name, description, price, duration),
+                            """
+                            INSERT INTO grooming_services
+                                (name, description, price, duration_minutes, size_class, photo_url)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            (name, description, price, duration, size_class, photo_url),
                         )
+                        log_admin_action(db, "grooming_service.create", f"Service: {name}")
                     db.commit()
                     flash("Grooming package saved.", "success")
                 except INTEGRITY_ERRORS:
@@ -782,10 +858,20 @@ def grooming_bookings():
         if not booking_id or status not in BOOKING_STATUSES:
             flash("Choose a valid grooming booking status.", "error")
         else:
+            booking = db.execute(
+                "SELECT * FROM grooming_bookings WHERE id = ?", (booking_id,)
+            ).fetchone()
             db.execute(
                 "UPDATE grooming_bookings SET status = ? WHERE id = ?",
                 (status, booking_id),
             )
+            if booking:
+                create_notification(
+                    db, booking["user_id"], "Grooming booking updated",
+                    f"Your grooming booking on {booking['booking_date']} at {booking['booking_time']} is now: {status}.",
+                    "/grooming-bookings",
+                )
+            log_admin_action(db, "grooming_booking.status", f"Booking #{booking_id}: {status}")
             db.commit()
             flash("Grooming booking updated.", "success")
         return redirect(url_for("admin.grooming_bookings"))
@@ -857,6 +943,7 @@ def boarding_facilities():
                 "UPDATE boarding_facilities SET is_active = 1 - is_active WHERE id = ?",
                 (facility_id,),
             )
+            log_admin_action(db, "boarding_facility.toggle", f"Facility #{facility_id}")
             db.commit()
             flash("Facility status updated.", "success")
         elif action == "save":
@@ -865,8 +952,16 @@ def boarding_facilities():
             description = request.form.get("description", "").strip()
             daily_rate = _money(request.form.get("daily_rate"))
             capacity = _integer(request.form.get("capacity"), 1, 10000)
-            if not name or not accommodation or daily_rate is None or capacity is None:
-                flash("Enter a name, accommodation type, non-negative rate and capacity.", "error")
+            photo_url = _image_reference(request.form.get("photo_url"))
+            vaccination_required = 1 if request.form.get("vaccination_required") else 0
+            checkin_time = request.form.get("checkin_time", "14:00").strip() or "14:00"
+            checkout_time = request.form.get("checkout_time", "11:00").strip() or "11:00"
+            if (
+                not name or len(name) > 120 or not accommodation or len(accommodation) > 120
+                or len(description) > 2000 or daily_rate is None or capacity is None
+                or photo_url is None or not valid_time(checkin_time) or not valid_time(checkout_time)
+            ):
+                flash("Enter a name, accommodation type, non-negative rate, capacity and valid times.", "error")
             else:
                 db.execute("BEGIN IMMEDIATE")
                 if facility_id and not _capacity_fits_existing(db, facility_id, capacity):
@@ -879,20 +974,26 @@ def boarding_facilities():
                                 """
                                 UPDATE boarding_facilities
                                 SET name = ?, accommodation_type = ?, description = ?,
-                                    daily_rate = ?, capacity = ?
+                                    daily_rate = ?, capacity = ?, photo_url = ?,
+                                    vaccination_required = ?, checkin_time = ?, checkout_time = ?
                                 WHERE id = ?
                                 """,
-                                (name, accommodation, description, daily_rate, capacity, facility_id),
+                                (name, accommodation, description, daily_rate, capacity,
+                                 photo_url, vaccination_required, checkin_time, checkout_time, facility_id),
                             )
+                            log_admin_action(db, "boarding_facility.update", f"Facility #{facility_id}: {name}")
                         else:
                             db.execute(
                                 """
                                 INSERT INTO boarding_facilities
-                                    (name, accommodation_type, description, daily_rate, capacity)
-                                VALUES (?, ?, ?, ?, ?)
+                                    (name, accommodation_type, description, daily_rate, capacity,
+                                     photo_url, vaccination_required, checkin_time, checkout_time)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                                 """,
-                                (name, accommodation, description, daily_rate, capacity),
+                                (name, accommodation, description, daily_rate, capacity,
+                                 photo_url, vaccination_required, checkin_time, checkout_time),
                             )
+                            log_admin_action(db, "boarding_facility.create", f"Facility: {name}")
                         db.commit()
                         flash("Boarding facility saved.", "success")
                     except INTEGRITY_ERRORS:
@@ -1041,6 +1142,12 @@ def boarding_bookings():
                     actual_check_in, actual_check_out, booking_id,
                 ),
             )
+            create_notification(
+                db, booking["user_id"], "Boarding reservation updated",
+                f"Your boarding stay from {booking['check_in']} to {booking['check_out']} is now: {status}.",
+                "/boarding-reservations",
+            )
+            log_admin_action(db, "boarding_booking.status", f"Reservation #{booking_id}: {status}")
             db.commit()
             flash("Boarding reservation updated.", "success")
         return redirect(url_for("admin.boarding_bookings"))
@@ -1216,25 +1323,34 @@ def products():
                 "UPDATE products SET is_active = 1 - is_active WHERE id = ?",
                 (product_id,),
             )
+            log_admin_action(db, "product.toggle", f"Product #{product_id}")
             db.commit()
             flash("Product availability updated.", "success")
         elif action == "save":
             name = request.form.get("name", "").strip()
             category_id = _integer(request.form.get("category_id"), 1)
             description = request.form.get("description", "").strip()
+            brand = request.form.get("brand", "").strip()
+            specifications = request.form.get("specifications", "").strip()
             price = _money(request.form.get("price"))
             stock = _integer(request.form.get("stock"), 0, 1_000_000)
             threshold = _integer(request.form.get("low_stock_threshold"), 0, 1_000_000)
             featured = int(request.form.get("is_featured") == "1")
+            is_sample = int(request.form.get("is_sample") == "1")
             category = db.execute(
                 "SELECT name FROM product_categories WHERE id = ? AND is_active = 1",
                 (category_id,),
             ).fetchone()
 
-            # Handle image upload
             image_file = request.files.get("image_upload")
             has_image_upload = bool(image_file and image_file.filename)
-            uploaded_image = save_uploaded_image(image_file)
+            image_url = None
+            storage_error = None
+            try:
+                uploaded_image = save_uploaded_image(image_file)
+            except StorageError as error:
+                uploaded_image = None
+                storage_error = str(error)
             invalid_image_upload = has_image_upload and uploaded_image is None
             if invalid_image_upload:
                 image_url = None
@@ -1244,12 +1360,10 @@ def products():
                 image_url = _image_reference(request.form.get("image_url"))
 
             if invalid_image_upload:
-                if current_app.config.get("UPLOADS_ENABLED", True):
-                    flash("Upload a supported image file under 5 MB.", "error")
-                else:
-                    flash("Image uploads are disabled on Vercel until durable storage is configured.", "error")
+                flash(storage_error or "Upload a supported image file under 5 MB.", "error")
             elif (
-                not name or len(name) > 150 or not category or price is None
+                not name or len(name) > 150 or not category or len(description) > 2000
+                or len(brand) > 120 or len(specifications) > 2000 or price is None
                 or stock is None or threshold is None or image_url is None
             ):
                 flash("Enter valid product details, active category, price, stock and safe image URL.", "error")
@@ -1258,28 +1372,31 @@ def products():
                     db.execute(
                         """
                         UPDATE products SET name = ?, category = ?, category_id = ?,
-                            description = ?, price = ?, stock = ?, low_stock_threshold = ?,
-                            image_url = ?, is_featured = ?
+                            description = ?, brand = ?, specifications = ?, price = ?, stock = ?,
+                            low_stock_threshold = ?, image_url = ?, is_featured = ?, is_sample = ?
                         WHERE id = ?
                         """,
                         (
-                            name, category["name"], category_id, description,
-                            price, stock, threshold, image_url, featured, product_id,
+                            name, category["name"], category_id, description, brand,
+                            specifications, price, stock, threshold, image_url, featured,
+                            is_sample, product_id,
                         ),
                     )
+                    log_admin_action(db, "product.update", f"Product #{product_id}: {name}")
                 else:
                     db.execute(
                         """
                         INSERT INTO products
-                            (name, category, category_id, description, price, stock,
-                             low_stock_threshold, image_url, is_featured)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            (name, category, category_id, description, brand, specifications,
+                             price, stock, low_stock_threshold, image_url, is_featured, is_sample)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
-                            name, category["name"], category_id, description,
-                            price, stock, threshold, image_url, featured,
+                            name, category["name"], category_id, description, brand,
+                            specifications, price, stock, threshold, image_url, featured, is_sample,
                         ),
                     )
+                    log_admin_action(db, "product.create", f"Product: {name}")
                 db.commit()
                 flash("Product saved.", "success")
         else:
@@ -1363,6 +1480,10 @@ def orders():
             abort(403)
         order_id = _integer(request.form.get("order_id"), 1)
         status = request.form.get("status", "")
+        payment_status = request.form.get("payment_status", "").strip()
+        if payment_status and payment_status not in PAYMENT_STATUSES:
+            flash("Choose a valid payment status.", "error")
+            return redirect(url_for("admin.orders"))
         if not order_id or status not in ORDER_STATUSES:
             flash("Choose a valid order status.", "error")
         else:
@@ -1401,15 +1522,45 @@ def orders():
                 restocked = 0
             else:
                 restocked = order["inventory_restocked"]
+            new_payment_status = payment_status or order["payment_status"]
             db.execute(
-                "UPDATE orders SET status = ?, inventory_restocked = ? WHERE id = ?",
-                (status, restocked, order_id),
+                "UPDATE orders SET status = ?, inventory_restocked = ?, "
+                "payment_status = ?, paid_at = ? WHERE id = ?",
+                (
+                    status,
+                    restocked,
+                    new_payment_status,
+                    order["paid_at"] if new_payment_status == order["payment_status"]
+                    else (datetime.now().isoformat(timespec="seconds") if new_payment_status == "Paid" else None),
+                    order_id,
+                ),
             )
+            db.execute(
+                "INSERT INTO order_events (order_id, status, note) VALUES (?, ?, ?)",
+                (order_id, status, f"Status changed from {order['status']} to {status}."),
+            )
+            if payment_status and payment_status != order["payment_status"]:
+                db.execute(
+                    "INSERT INTO order_events (order_id, status, note) VALUES (?, ?, ?)",
+                    (
+                        order_id,
+                        status,
+                        f"Payment status changed from {order['payment_status']} to {payment_status}.",
+                    ),
+                )
+                log_admin_action(
+                    db,
+                    "order.payment",
+                    f"Order #{order_id}: payment {order['payment_status']} -> {payment_status}",
+                )
+            create_notification(
+                db, order["user_id"], f"Order #{order_id} updated",
+                f"Your order status is now: {status}.", f"/orders/{order_id}",
+            )
+            log_admin_action(db, "order.status", f"Order #{order_id}: {order['status']} -> {status}")
             db.commit()
             flash("Order status updated.", "success")
-            # Send order status update email (non-blocking)
             try:
-                from services.email import send_order_status_update
                 user = db.execute("SELECT full_name, email FROM users WHERE id = ?", (order["user_id"],)).fetchone()
                 if user:
                     send_order_status_update(user["email"], user["full_name"], order_id, order["status"], status)
@@ -1485,8 +1636,16 @@ def business_settings():
         opening_hours = request.form.get("opening_hours", "").strip()
         closing_hours = request.form.get("closing_hours", "").strip()
         business_description = request.form.get("business_description", "").strip()
+        facebook_url = request.form.get("facebook_url", "").strip()
+        instagram_url = request.form.get("instagram_url", "").strip()
+        social_ok = all(
+            (not url) or (url.startswith("https://") and len(url) <= 200 and " " not in url)
+            for url in (facebook_url, instagram_url)
+        )
 
-        if not business_name:
+        if not social_ok:
+            flash("Social links must be full https:// addresses.", "error")
+        elif not business_name:
             flash("Business name is required.", "error")
         elif business_email and not EMAIL_PATTERN.match(business_email):
             flash("Enter a valid business email address.", "error")
@@ -1506,6 +1665,8 @@ def business_settings():
                     opening_hours = ?,
                     closing_hours = ?,
                     business_description = ?,
+                    facebook_url = ?,
+                    instagram_url = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = 1
                 """,
@@ -1518,14 +1679,229 @@ def business_settings():
                     opening_hours or None,
                     closing_hours or None,
                     business_description or None,
+                    facebook_url or "",
+                    instagram_url or "",
                 ),
             )
+            log_admin_action(db, "business_settings.update", "Business settings changed")
             db.commit()
             flash("Business settings updated.", "success")
             return redirect(url_for("admin.business_settings"))
 
     settings = db.execute("SELECT * FROM business_settings WHERE id = 1").fetchone()
     return render_template("admin/business_settings.html", settings=settings)
+
+
+
+@admin_bp.route("/messages", methods=["GET", "POST"])
+@admin_required
+def messages():
+    db = get_db()
+    if request.method == "POST":
+        if not valid_admin_csrf():
+            abort(403)
+        message_id = _integer(request.form.get("message_id"), 1)
+        status = request.form.get("status", "")
+        if not message_id or status not in {"New", "Read", "Resolved"}:
+            flash("Choose a valid message and status.", "error")
+        else:
+            db.execute(
+                "UPDATE contact_messages SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, message_id),
+            )
+            log_admin_action(db, "contact_message.status", f"Message #{message_id}: {status}")
+            db.commit()
+            flash("Message updated.", "success")
+        return redirect(url_for("admin.messages"))
+    status_filter = request.args.get("status", "").strip()
+    rows = db.execute(
+        "SELECT * FROM contact_messages WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200",
+        (status_filter, status_filter),
+    ).fetchall()
+    return render_template("admin/messages.html", messages=rows, status_filter=status_filter)
+
+
+@admin_bp.route("/reviews", methods=["GET", "POST"])
+@admin_required
+def reviews():
+    db = get_db()
+    if request.method == "POST":
+        if not valid_admin_csrf():
+            abort(403)
+        review_id = _integer(request.form.get("review_id"), 1)
+        action = request.form.get("action", "")
+        review = db.execute("SELECT * FROM reviews WHERE id = ?", (review_id,)).fetchone() if review_id else None
+        if not review or action not in {"approve", "reject", "delete"}:
+            flash("Choose a valid review and action.", "error")
+        elif action == "delete":
+            db.execute("DELETE FROM reviews WHERE id = ?", (review_id,))
+            log_admin_action(db, "review.delete", f"Review #{review_id}")
+            db.commit()
+            flash("Review deleted.", "success")
+        else:
+            status = "Approved" if action == "approve" else "Rejected"
+            db.execute(
+                "UPDATE reviews SET status = ?, moderated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, review_id),
+            )
+            if status == "Approved":
+                create_notification(
+                    db, review["user_id"], "Review approved",
+                    "Thank you. Your review is now published on PET HUB.", "/reviews",
+                )
+            log_admin_action(db, f"review.{action}", f"Review #{review_id}")
+            db.commit()
+            flash(f"Review {status.lower()}.", "success")
+        return redirect(url_for("admin.reviews"))
+    rows = db.execute(
+        "SELECT r.*, u.full_name AS reviewer, u.email AS reviewer_email "
+        "FROM reviews r JOIN users u ON u.id = r.user_id ORDER BY created_at DESC LIMIT 200"
+    ).fetchall()
+    return render_template("admin/reviews.html", reviews=rows)
+
+
+@admin_bp.route("/audit-log")
+@admin_required
+def audit_log():
+    rows = get_db().execute(
+        "SELECT l.*, a.email AS admin_email FROM admin_audit_log l "
+        "LEFT JOIN admins a ON a.id = l.admin_id ORDER BY l.created_at DESC, l.id DESC LIMIT 300"
+    ).fetchall()
+    return render_template("admin/audit_log.html", entries=rows)
+
+
+@admin_bp.route("/reports")
+@admin_required
+def reports():
+    db = get_db()
+    appointment_status = db.execute(
+        "SELECT status, COUNT(*) AS count FROM appointments GROUP BY status ORDER BY status"
+    ).fetchall()
+    grooming_status = db.execute(
+        "SELECT status, COUNT(*) AS count FROM grooming_bookings GROUP BY status ORDER BY status"
+    ).fetchall()
+    boarding_status = db.execute(
+        "SELECT status, COUNT(*) AS count FROM boarding_reservations GROUP BY status ORDER BY status"
+    ).fetchall()
+    order_status = db.execute(
+        "SELECT status, COUNT(*) AS count, COALESCE(SUM(total), 0) AS value, "
+        "COALESCE(SUM(CASE WHEN payment_status = 'Paid' THEN total ELSE 0 END), 0) AS paid_value "
+        "FROM orders GROUP BY status ORDER BY status"
+    ).fetchall()
+    paid_summary = db.execute(
+        "SELECT SUM(CASE WHEN payment_status = 'Paid' THEN 1 ELSE 0 END) AS paid_orders, "
+        "COALESCE(SUM(CASE WHEN payment_status = 'Paid' THEN total ELSE 0 END), 0) AS paid_total, "
+        "COALESCE(SUM(CASE WHEN payment_status != 'Paid' THEN total ELSE 0 END), 0) AS unpaid_total "
+        "FROM orders WHERE status != 'Cancelled'"
+    ).fetchone()
+    top_products = db.execute(
+        "SELECT product_name, SUM(quantity) AS units_sold FROM order_items "
+        "GROUP BY product_name ORDER BY units_sold DESC LIMIT 10"
+    ).fetchall()
+    low_stock = db.execute(
+        "SELECT name, stock, low_stock_threshold FROM products "
+        "WHERE is_active = 1 AND stock <= low_stock_threshold ORDER BY stock, name"
+    ).fetchall()
+    return render_template(
+        "admin/reports.html", appointment_status=appointment_status,
+        grooming_status=grooming_status, boarding_status=boarding_status,
+        order_status=order_status, top_products=top_products, low_stock=low_stock,
+        paid_summary=paid_summary,
+    )
+
+
+@admin_bp.route("/grooming-providers", methods=["GET", "POST"])
+@admin_required
+def grooming_providers():
+    db = get_db()
+    webdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    if request.method == "POST":
+        if not valid_admin_csrf():
+            abort(403)
+        action = request.form.get("action", "")
+        provider_id = _integer(request.form.get("provider_id"), 1)
+        if action == "toggle" and provider_id:
+            db.execute(
+                "UPDATE grooming_providers SET is_active = 1 - is_active WHERE id = ?",
+                (provider_id,),
+            )
+            log_admin_action(db, "grooming_provider.toggle", f"Provider #{provider_id}")
+            db.commit()
+            flash("Provider status updated.", "success")
+        elif action == "save":
+            full_name = request.form.get("full_name", "").strip()
+            bio = request.form.get("bio", "").strip()
+            photo_url = _image_reference(request.form.get("photo_url"))
+            if (
+                len(full_name) < 2 or len(full_name) > 120 or len(bio) > 1000
+                or photo_url is None
+            ):
+                flash("Enter a provider name, short bio and safe photo URL.", "error")
+            elif provider_id:
+                db.execute(
+                    "UPDATE grooming_providers SET full_name = ?, bio = ?, photo_url = ? WHERE id = ?",
+                    (full_name, bio, photo_url, provider_id),
+                )
+                log_admin_action(db, "grooming_provider.update", f"Provider #{provider_id}: {full_name}")
+                db.commit()
+                flash("Provider updated.", "success")
+            else:
+                db.execute(
+                    "INSERT INTO grooming_providers (full_name, bio, photo_url) VALUES (?, ?, ?)",
+                    (full_name, bio, photo_url),
+                )
+                log_admin_action(db, "grooming_provider.create", f"Provider: {full_name}")
+                db.commit()
+                flash("Provider added.", "success")
+        elif action == "add_availability" and provider_id:
+            weekday = _integer(request.form.get("weekday"), 0, 6)
+            opens_at = request.form.get("opens_at", "")
+            closes_at = request.form.get("closes_at", "")
+            slot_minutes = _integer(request.form.get("slot_minutes"), 10, 240)
+            if (
+                weekday is None or not valid_time(opens_at) or not valid_time(closes_at)
+                or opens_at >= closes_at or slot_minutes is None
+            ):
+                flash("Enter a valid weekday, opening interval and slot length.", "error")
+            else:
+                overlap = db.execute(
+                    "SELECT 1 FROM grooming_provider_availability "
+                    "WHERE provider_id = ? AND weekday = ? AND is_active = 1 "
+                    "AND opens_at < ? AND closes_at > ?",
+                    (provider_id, weekday, closes_at, opens_at),
+                ).fetchone()
+                if overlap:
+                    flash("Availability intervals may not overlap.", "error")
+                else:
+                    db.execute(
+                        "INSERT INTO grooming_provider_availability "
+                        "(provider_id, weekday, opens_at, closes_at, slot_minutes) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (provider_id, weekday, opens_at, closes_at, slot_minutes),
+                    )
+                    log_admin_action(db, "grooming_provider.availability_add",
+                                     f"Provider #{provider_id}: {weekday} {opens_at}-{closes_at}")
+                    db.commit()
+                    flash("Provider availability added.", "success")
+        elif action == "remove_availability":
+            db.execute(
+                "DELETE FROM grooming_provider_availability WHERE id = ? AND provider_id = ?",
+                (_integer(request.form.get("availability_id"), 1), provider_id),
+            )
+            log_admin_action(db, "grooming_provider.availability_remove", f"Provider #{provider_id}")
+            db.commit()
+            flash("Provider availability removed.", "success")
+        else:
+            flash("Invalid provider action.", "error")
+        return redirect(url_for("admin.grooming_providers"))
+    providers = db.execute("SELECT * FROM grooming_providers ORDER BY full_name").fetchall()
+    availability = db.execute(
+        "SELECT * FROM grooming_provider_availability ORDER BY provider_id, weekday, opens_at"
+    ).fetchall()
+    return render_template(
+        "admin/grooming_providers.html", providers=providers,
+        availability=availability, weekdays=webdays,
+    )
 
 
 def register_admin_cli(app):
@@ -1560,3 +1936,35 @@ def register_admin_cli(app):
             db.rollback()
             raise click.ClickException("An administrator with that email already exists.") from exc
         click.echo(f"Administrator provisioned: {email}")
+
+    @app.cli.command("check-database")
+    def check_database():
+        """Check database connectivity without printing credentials."""
+        from urllib.parse import urlparse
+
+        from database.db import get_db
+
+        database_url = app.config.get("DATABASE_URL")
+        if database_url:
+            parsed = urlparse(database_url)
+            detail = (
+                f"host={parsed.hostname or 'unknown'}, "
+                f"database={parsed.path.lstrip('/') or 'unknown'}"
+            )
+            expected = "PostgreSQL"
+        else:
+            detail = "SQLite"
+            expected = "SQLite"
+        try:
+            with app.app_context():
+                db = get_db()
+                db.execute("SELECT 1").fetchone()
+                backend = "PostgreSQL" if getattr(db, "is_postgres", False) else "SQLite"
+        except Exception as exc:
+            raise click.ClickException(
+                f"Database connection failed ({expected}, {detail}). "
+                "Check the configured environment variables. Credentials are not shown."
+            ) from exc
+        click.echo(f"Database connection OK: {backend} ({detail}).")
+        if app.config.get("DATABASE_IS_TEMPORARY"):
+            click.echo("Warning: temporary storage detected. Data will not persist on restart.")

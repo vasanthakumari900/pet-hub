@@ -5,17 +5,19 @@
 <section class="admin-panel">
     <h2>Add product</h2>
     <form class="admin-form-grid" method="post" enctype="multipart/form-data">
-        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
-        <input type="hidden" name="action" value="save">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save">
         <label>Name<input name="name" required maxlength="150"></label>
         <label>Category<select name="category_id" required><option value="">Select</option>{% for category in categories %}<option value="{{ category.id }}">{{ category.name }}</option>{% endfor %}</select></label>
+        <label>Brand<input name="brand" maxlength="120"></label>
         <label>Price<input name="price" type="number" min="0" step="0.01" required></label>
         <label>Stock<input name="stock" type="number" min="0" required></label>
         <label>Low-stock threshold<input name="low_stock_threshold" type="number" min="0" value="5" required></label>
         <label>Upload Image<input name="image_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
-        <label>Or Image URL (HTTPS or /static/images/)<input name="image_url"></label>
-        <label>Description<input name="description"></label>
+        <label>Or Image URL (HTTPS or /static/images/)<input name="image_url" maxlength="500"></label>
+        <label>Description<input name="description" maxlength="2000"></label>
+        <label>Specifications<textarea name="specifications" rows="2" maxlength="2000"></textarea></label>
         <label class="admin-check"><input name="is_featured" value="1" type="checkbox"> Featured</label>
+        <label class="admin-check"><input name="is_sample" value="1" type="checkbox"> Sample item</label>
         <button class="btn btn-primary">Create product</button>
     </form>
 </section>
@@ -24,12 +26,7 @@
     <form class="filter-bar" method="get" style="grid-template-columns: 1fr 160px 160px 140px auto;">
         <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Name, description, category"></label>
         <label><span>Category</span><select name="category_id"><option value="">All</option>{% for category in categories %}<option value="{{ category.id }}" {% if category_id|string == category.id|string %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
-        <label><span>Stock</span><select name="stock_filter">
-            <option value="">All</option>
-            <option value="in_stock" {% if stock_filter == 'in_stock' %}selected{% endif %}>In stock</option>
-            <option value="low" {% if stock_filter == 'low' %}selected{% endif %}>Low stock</option>
-            <option value="out" {% if stock_filter == 'out' %}selected{% endif %}>Out of stock</option>
-        </select></label>
+        <label><span>Stock</span><select name="stock_filter"><option value="">All</option><option value="in_stock" {% if stock_filter == 'in_stock' %}selected{% endif %}>In stock</option><option value="low" {% if stock_filter == 'low' %}selected{% endif %}>Low stock</option><option value="out" {% if stock_filter == 'out' %}selected{% endif %}>Out of stock</option></select></label>
         <label><span>Sort</span><select name="sort">
             <option value="name" {% if sort == 'name' %}selected{% endif %}>Name (A–Z)</option>
             <option value="category" {% if sort == 'category' %}selected{% endif %}>Category</option>
@@ -46,59 +43,42 @@
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Update</th></tr></thead><tbody>
 {% for item in products %}
 <tr>
-    <td>
-        {{ item.name }}
-        <small>{{ "Featured · " if item.is_featured else "" }}{{ "Active" if item.is_active else "Inactive" }}</small>
-        {% if item.image_url %}
-        <div style="margin-top: 0.5rem;">
-            <img src="{{ item.image_url }}" alt="{{ item.name }}" style="max-width: 100px; max-height: 100px; border-radius: 4px; border: 1px solid #e1e6e2;">
-        </div>
-        {% endif %}
+    <td>{{ item.name }}<small>{{ "Featured · " if item.is_featured else "" }}{{ "Active" if item.is_active else "Inactive" }}{{ " · Sample" if item.is_sample else "" }}</small>
+        {% if item.image_url %}<div style="margin-top:.5rem"><img src="{{ item.image_url }}" alt="{{ item.name }}" style="max-width:100px;max-height:100px;border-radius:4px;border:1px solid #e1e6e2;"></div>{% endif %}
     </td>
     <td>{{ item.category_name or item.category }}</td>
     <td>₹{{ "%.2f"|format(item.price) }}</td>
     <td class="{% if item.stock <= item.low_stock_threshold %}admin-low-stock{% endif %}">{{ item.stock }} <small>threshold {{ item.low_stock_threshold }}</small></td>
     <td>
         <form method="post" class="admin-product-form" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
-            <input type="hidden" name="action" value="save">
-            <input type="hidden" name="product_id" value="{{ item.id }}">
-            <label>Name<input name="name" value="{{ item.name }}" required></label>
+            <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="product_id" value="{{ item.id }}">
+            <label>Name<input name="name" value="{{ item.name }}" required maxlength="150"></label>
             <label>Category<select name="category_id">{% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
+            <label>Brand<input name="brand" value="{{ item.brand or '' }}" maxlength="120"></label>
             <label>Price<input name="price" type="number" min="0" step="0.01" value="{{ item.price }}" required></label>
             <label>Stock<input name="stock" type="number" min="0" value="{{ item.stock }}" required></label>
             <label>Threshold<input name="low_stock_threshold" type="number" min="0" value="{{ item.low_stock_threshold }}" required></label>
             <label>Upload Image<input name="image_upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
-            <label>Or Image URL<input name="image_url" value="{{ item.image_url or '' }}"></label>
-            <label>Description<input name="description" value="{{ item.description or '' }}"></label>
+            <label>Or Image URL<input name="image_url" value="{{ item.image_url or '' }}" maxlength="500"></label>
+            <label>Description<input name="description" value="{{ item.description or '' }}" maxlength="2000"></label>
+            <label>Specifications<input name="specifications" value="{{ item.specifications or '' }}" maxlength="2000"></label>
             <label class="admin-check"><input name="is_featured" value="1" type="checkbox" {% if item.is_featured %}checked{% endif %}> Featured</label>
+            <label class="admin-check"><input name="is_sample" value="1" type="checkbox" {% if item.is_sample %}checked{% endif %}> Sample item</label>
             <button class="btn btn-outline btn-sm">Save product</button>
         </form>
         <form method="post">
-            <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
-            <input type="hidden" name="action" value="toggle">
-            <input type="hidden" name="product_id" value="{{ item.id }}">
+            <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="product_id" value="{{ item.id }}">
             <button class="text-button">{{ "Deactivate" if item.is_active else "Reactivate" }}</button>
         </form>
     </td>
 </tr>
-{% else %}
-<tr><td colspan="5">No products found.</td></tr>
-{% endfor %}
+{% else %}<tr><td colspan="5">No products found.</td></tr>{% endfor %}
 </tbody></table></div>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Product pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('admin.products', q=query, category_id=category_id, stock_filter=stock_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('admin.products', q=query, category_id=category_id, stock_filter=stock_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} products)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('admin.products', q=query, category_id=category_id, stock_filter=stock_filter, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('admin.products', q=query, category_id=category_id, stock_filter=stock_filter, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

@@ -1,3 +1,20 @@
-{% extends "base.html" %}{% block title %}Order History{% endblock %}{% block content %}
-<section class="dashboard-section"><div class="container"><div class="dashboard-header"><div><span class="section-tag">My shop</span><h1>Order history</h1></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Visit shop</a></div>{% if orders %}<div class="orders-list">{% for order in orders %}<article class="order-card"><div><h3>Order #{{ order.id }}</h3><p>{{ order.created_at }} · {{ order.status }}</p></div><strong>₹{{ "%.0f"|format(order.total) }}</strong></article>{% endfor %}</div>{% else %}<div class="empty-state large"><h3>No orders yet</h3><p>Your completed purchases will appear here.</p></div>{% endif %}</div></section>
+{% extends "base.html" %}
+{% block title %}Order History | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container">
+  <div class="dashboard-header"><div><span class="section-tag">My shop</span><h1>Order history</h1></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Visit shop</a></div>
+  {% if orders %}
+  <div class="orders-list">
+    {% for order in orders %}
+    <article class="order-card">
+      <div><h3>Order #{{ order.id }}</h3><p>{{ order.created_at }} · {{ order.payment_method }} · {{ order.status }}</p></div>
+      <strong>₹{{ "%.2f"|format(order.total) }}</strong>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('main.order_detail', order_id=order.id) }}">View details &amp; tracking</a>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state large"><h3>No orders yet</h3><p>Your order requests will appear here.</p></div>
+  {% endif %}
+</div></section>
 {% endblock %}

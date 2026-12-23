@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Dr {{ doctor.full_name }} | PET HUB{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container service-page-hero">
+  <div>
+    <a class="text-link" href="{{ url_for('main.clinic') }}">← Clinic</a>
+    <span class="section-tag">Doctor profile</span>
+    <h1>{{ doctor.full_name }}</h1>
+    <p>{{ doctor.specialty }}</p>
+    <a class="btn btn-accent" href="{{ url_for('main.clinic_appointments') }}">Request appointment</a>
+  </div>
+  {% if doctor.photo_url %}<img src="{{ doctor.photo_url }}" alt="{{ doctor.full_name }}" width="800" height="600">{% endif %}
+</div></section>
+<section class="section"><div class="container editorial-detail-grid">
+  <article class="editorial-copy">
+    <h2>Qualifications</h2><p>{{ doctor.qualifications or 'Not listed yet. The administrator can add verified qualifications.' }}</p>
+    <h2>Specialisations</h2><p>{{ doctor.specialisations or doctor.specialty }}</p>
+    <h2>Clinic information</h2>
+    <p>{{ doctor.clinic_name or 'Clinic name not listed yet.' }}{% if doctor.clinic_address %} — {{ doctor.clinic_address }}{% endif %}</p>
+    <h3>Working hours</h3>
+    {% if availability %}
+    <ul class="compact-list">
+      {% for item in availability %}<li><strong>{{ weekdays[item.weekday] }}</strong><span>{{ item.opens_at }} – {{ item.closes_at }} · {{ item.slot_minutes }} min slots</span></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">No working hours configured yet.</p>{% endif %}
+  </article>
+  <aside class="info-card breed-aside">
+    <span class="section-tag">Clinic services</span>
+    <ul class="compact-list">
+      {% for service in services %}<li><strong>{{ service.name }}</strong><span>₹{{ "%.2f"|format(service.consultation_fee) }} · {{ service.description }}</span></li>{% endfor %}
+    </ul>
+  </aside>
+</div></section>
+{% endblock %}

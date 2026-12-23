@@ -26,8 +26,15 @@ static/uploads/
 server_err.log
 server_out.log
 
+# Local browser-test screenshots and reports
+artifacts/
+node_modules/
+
 # IDE & OS files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Tool logs
+*.log

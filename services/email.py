@@ -4,6 +4,7 @@ Provides a simple interface for sending transactional emails.
 All configuration is optional - if SMTP is not configured, emails are logged instead.
 """
 
+import html
 import logging
 import smtplib
 from email.mime.text import MIMEText
@@ -81,9 +82,8 @@ def send_email(
         msg.attach(MIMEText(body_html, "html"))
 
     if suppress or not app.config.get("MAIL_SERVER"):
-        logger.info("EMAIL SUPPRESSED (no SMTP configured): To=%s, Subject=%s", to, subject)
-        logger.debug("Email body: %s", body_text)
-        return True
+        logger.info("EMAIL NOT SENT (SMTP not configured or suppressed): To=%s, Subject=%s", to, subject)
+        return False
 
     conn = _build_smtp_connection(app)
     if not conn:
@@ -121,7 +121,7 @@ The PET HUB Team
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
     <h2 style="color: #173F35;">Welcome to PET HUB!</h2>
-    <p>Dear {user_name},</p>
+    <p>Dear {html.escape(user_name)},</p>
     <p>Welcome to PET HUB! Your account has been successfully created.</p>
     <p>You can now:</p>
     <ul>
@@ -167,12 +167,12 @@ The PET HUB Team
 """
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2 style="color: #173F35;">Your {label} is Confirmed</h2>
-    <p>Dear {user_name},</p>
-    <p>Your {label.lower()} has been confirmed.</p>
+    <h2 style="color: #173F35;">Your {html.escape(label)} is Confirmed</h2>
+    <p>Dear {html.escape(user_name)},</p>
+    <p>Your {html.escape(label.lower())} has been confirmed.</p>
     <h3>Details:</h3>
     <ul>
-        {''.join(f'<li><strong>{k}:</strong> {v}</li>' for k, v in details.items())}
+        {''.join(f'<li><strong>{html.escape(str(k))}:</strong> {html.escape(str(v))}</li>' for k, v in details.items())}
     </ul>
     <p>We look forward to serving you and your pet!</p>
     <p>Best regards,<br>The PET HUB Team</p>
@@ -211,15 +211,15 @@ No payment was processed online. Payment will be collected per your selected met
 Best regards,
 The PET HUB Team
 """
-    items_html = "".join(f"<li>{item['quantity']}x {item['product_name']} @ ₹{item['unit_price']:.2f}</li>" for item in items)
+    items_html = "".join(f"<li>{item['quantity']}x {html.escape(item['product_name'])} @ ₹{item['unit_price']:.2f}</li>" for item in items)
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
     <h2 style="color: #173F35;">Order #{order_id} Confirmed</h2>
-    <p>Dear {user_name},</p>
+    <p>Dear {html.escape(user_name)},</p>
     <p>Thank you for your order! Your order has been received and is being processed.</p>
     <p><strong>Order ID:</strong> #{order_id}<br>
-    <strong>Payment Method:</strong> {payment_method}<br>
-    <strong>Delivery:</strong> {delivery_address}</p>
+    <strong>Payment Method:</strong> {html.escape(payment_method)}<br>
+    <strong>Delivery:</strong> {html.escape(delivery_address)}</p>
     <h3>Items:</h3>
     <ul>{items_html}</ul>
     <p><strong>Total: ₹{total:.2f}</strong></p>
@@ -255,11 +255,11 @@ The PET HUB Team
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
     <h2 style="color: #173F35;">Order #{order_id} Status Updated</h2>
-    <p>Dear {user_name},</p>
+    <p>Dear {html.escape(user_name)},</p>
     <p>Your order status has been updated.</p>
     <p><strong>Order ID:</strong> #{order_id}<br>
-    <strong>Previous Status:</strong> {old_status}<br>
-    <strong>New Status:</strong> {new_status}</p>
+    <strong>Previous Status:</strong> {html.escape(old_status)}<br>
+    <strong>New Status:</strong> {html.escape(new_status)}</p>
     <p>You can view your order details in your account.</p>
     <p>Best regards,<br>The PET HUB Team</p>
 </body>
@@ -297,12 +297,12 @@ The PET HUB Team
 """
     body_html = f"""<html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2 style="color: #173F35;">Your {label} was Cancelled</h2>
-    <p>Dear {user_name},</p>
-    <p>Your {label.lower()} has been cancelled.</p>
+    <h2 style="color: #173F35;">Your {html.escape(label)} was Cancelled</h2>
+    <p>Dear {html.escape(user_name)},</p>
+    <p>Your {html.escape(label.lower())} has been cancelled.</p>
     <h3>Details:</h3>
     <ul>
-        {''.join(f'<li><strong>{k}:</strong> {v}</li>' for k, v in details.items())}
+        {''.join(f'<li><strong>{html.escape(str(k))}:</strong> {html.escape(str(v))}</li>' for k, v in details.items())}
     </ul>
     <p>If you did not request this cancellation, please contact us.</p>
     <p>Best regards,<br>The PET HUB Team</p>

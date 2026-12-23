@@ -58,6 +58,120 @@ def available_doctor_slots(
     return sorted(slots)
 
 
+def _minutes(value):
+    try:
+        hours, minutes = value.split(":")
+        return int(hours) * 60 + int(minutes)
+    except (AttributeError, ValueError):
+        return None
+
+
+def _time_label(total_minutes):
+    return f"{total_minutes // 60:02d}:{total_minutes % 60:02d}"
+
+
+def grooming_slot_available(
+    db, provider_id, booking_day, start_time, duration_minutes, exclude_booking_id=None
+):
+    """Return True if a provider has no overlapping active booking."""
+    try:
+        day = date.fromisoformat(booking_day)
+        provider_id = int(provider_id)
+    except (TypeError, ValueError):
+        return False
+    if day < date.today():
+        return False
+    start = _minutes(start_time)
+    if start is None or not duration_minutes or duration_minutes < 10:
+        return False
+    end = start + int(duration_minutes)
+    schedules = db.execute(
+        """
+        SELECT opens_at, closes_at FROM grooming_provider_availability
+        WHERE provider_id = ? AND weekday = ? AND is_active = 1
+        """,
+        (provider_id, day.weekday()),
+    ).fetchall()
+    inside_schedule = False
+    for schedule in schedules:
+        opens = _minutes(schedule["opens_at"])
+        closes = _minutes(schedule["closes_at"])
+        if opens is not None and closes is not None and opens <= start and end <= closes:
+            inside_schedule = True
+            break
+    if not inside_schedule:
+        return False
+    query = """
+        SELECT id FROM grooming_bookings
+        WHERE provider_id = ? AND booking_date = ? AND status != 'Cancelled'
+          AND booking_time < ?
+          AND COALESCE(booking_end_time, booking_time) > ?
+    """
+    params = [provider_id, day.isoformat(), _time_label(end), start_time]
+    if exclude_booking_id is not None:
+        query += " AND id != ?"
+        params.append(exclude_booking_id)
+    return db.execute(query, params).fetchone() is None
+
+
+def available_grooming_slots(db, provider_id, booking_day, duration_minutes, exclude_booking_id=None):
+    try:
+        day = date.fromisoformat(booking_day)
+        provider_id = int(provider_id)
+        duration = int(duration_minutes)
+    except (TypeError, ValueError):
+        return []
+    if day < date.today() or duration < 10:
+        return []
+    schedules = db.execute(
+        """
+        SELECT opens_at, closes_at, slot_minutes FROM grooming_provider_availability
+        WHERE provider_id = ? AND weekday = ? AND is_active = 1
+        """,
+        (provider_id, day.weekday()),
+    ).fetchall()
+    slots = set()
+    for schedule in schedules:
+        opens = _minutes(schedule["opens_at"])
+        closes = _minutes(schedule["closes_at"])
+        step = schedule["slot_minutes"] or 30
+        if opens is None or closes is None:
+            continue
+        current = opens
+        while current + duration <= closes:
+            label = _time_label(current)
+            if grooming_slot_available(
+                db, provider_id, day.isoformat(), label, duration, exclude_booking_id
+            ):
+                slots.add(label)
+            current += step
+    return sorted(slots)
+
+
+def create_notification(db, user_id, title, message, link=None):
+    """Insert an in-app notification without committing the transaction."""
+    db.execute(
+        "INSERT INTO notifications (user_id, title, message, link) VALUES (?, ?, ?, ?)",
+        (user_id, title, message, link),
+    )
+
+
+def upcoming_vaccinations(db, user_id, within_days=60):
+    """Return vaccination records that are overdue or due soon for a user."""
+    limit_date = (date.today() + timedelta(days=within_days)).isoformat()
+    return db.execute(
+        """
+        SELECT v.*, p.name AS pet_name
+        FROM pet_vaccinations v
+        JOIN pets p ON p.id = v.pet_id
+        WHERE p.user_id = ? AND v.next_due_on IS NOT NULL AND v.next_due_on != ''
+          AND v.next_due_on <= ?
+        ORDER BY v.next_due_on
+        """,
+        (user_id, limit_date),
+    ).fetchall()
+
+
 def boarding_capacity_available(
     db, facility_id, check_in, check_out, exclude_reservation_id=None, capacity=None
 ):

@@ -1,31 +1,34 @@
 {% extends "base.html" %}
-{% block title %}Contact {{ business_settings.business_name if business_settings else 'PET HUB' }}{% endblock %}
+{% block title %}Contact PET HUB{% endblock %}
 {% block content %}
 <section class="page-hero"><div class="container"><span class="section-tag">Contact us</span><h1>We're here to help</h1><p>Questions about a service, booking or order? Send us a note.</p></div></section>
 <section class="section"><div class="container contact-layout">
-<div class="contact-details">
-    <h2>Send us a message</h2>
+  <div class="contact-details">
+    <h2>Contact information</h2>
     {% if business_settings %}
-        {% if business_settings.business_address %}
-        <p><strong>Address:</strong> {{ business_settings.business_address }}</p>
-        {% endif %}
-        {% if business_settings.contact_phone %}
-        <p><strong>Phone:</strong> {{ business_settings.contact_phone }}</p>
-        {% endif %}
-        {% if business_settings.business_email %}
-        <p><strong>Email:</strong> {{ business_settings.business_email }}</p>
-        {% endif %}
-        {% if business_settings.working_days or business_settings.opening_hours or business_settings.closing_hours %}
-        <p><strong>Hours:</strong> {{ business_settings.working_days or '' }} {% if business_settings.opening_hours and business_settings.closing_hours %}{{ business_settings.opening_hours }} - {{ business_settings.closing_hours }}{% endif %}</p>
-        {% endif %}
-        {% if not (business_settings.business_address or business_settings.contact_phone or business_settings.business_email) %}
-        <p>Business phone, email, address and hours have not been configured yet.</p>
-        {% endif %}
-    {% else %}
-    <p>Business phone, email, address and hours have not been configured yet.</p>
-    {% endif %}
-    <p>The form stores your message in the application database. Email notifications are not configured, so this demo should not be used for time-sensitive requests.</p>
-</div>
-<form class="form-card" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="form-grid"><label>Full name<input name="name" required maxlength="100"></label><label>Email<input name="email" type="email" required maxlength="150"></label><label>Phone<input name="phone" maxlength="20"></label><label>Subject<input name="subject" maxlength="150"></label></div><label>Message<textarea name="message" required minlength="10" rows="6"></textarea></label><button class="btn btn-primary" type="submit">Send message</button></form>
+      {% if business_settings.business_address %}<p><strong>Address:</strong> {{ business_settings.business_address }}</p>{% endif %}
+      {% if business_settings.contact_phone %}<p><strong>Phone:</strong> {{ business_settings.contact_phone }}</p>{% endif %}
+      {% if business_settings.business_email %}<p><strong>Email:</strong> {{ business_settings.business_email }}</p>{% endif %}
+      {% if business_settings.working_days or business_settings.opening_hours or business_settings.closing_hours %}
+      <p><strong>Hours:</strong> {{ business_settings.working_days or '' }} {% if business_settings.opening_hours and business_settings.closing_hours %}{{ business_settings.opening_hours }} - {{ business_settings.closing_hours }}{% endif %}</p>
+      {% endif %}
+      {% if not (business_settings.business_address or business_settings.contact_phone or business_settings.business_email) %}
+      <p>Business phone, email, address and hours have not been configured by the administrator yet.</p>
+      {% endif %}
+    {% else %}<p>Business contact details have not been configured yet.</p>{% endif %}
+    <p>Messages are stored in the application and appear in the administrator message dashboard. Do not include passwords or sensitive medical records.</p>
+  </div>
+  <form class="form-card" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="hp-field" aria-hidden="true"><label>Leave this field empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <div class="form-grid">
+      <label>Full name<input name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+      <label>Email<input name="email" type="email" required maxlength="200" autocomplete="email"></label>
+      <label>Phone<input name="phone" maxlength="40" autocomplete="tel"></label>
+      <label>Subject<input name="subject" maxlength="160"></label>
+    </div>
+    <label>Message<textarea name="message" required minlength="10" maxlength="5000" rows="6"></textarea></label>
+    <button class="btn btn-primary" type="submit">Send message</button>
+  </form>
 </div></section>
 {% endblock %}

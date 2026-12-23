@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% if service == "clinic" %}
-{% set title="Pet Clinic" %}{% set eyebrow="Veterinary care" %}{% set lead="Compassionate checkups, preventive care and consultations for every life stage." %}{% set link=url_for('main.clinic_appointments') %}{% set hero_image="images/features/pet-vaccination.jpg" %}
+{% set title="Veterinary Clinic" %}{% set eyebrow="Veterinary care" %}{% set lead="Compare clinic services, consultation fees, doctor schedules and request an appointment." %}{% set link=url_for('main.clinic_appointments') %}{% set hero_image="images/features/vaccination.webp" %}
 {% elif service == "grooming" %}
-{% set title="Pet Grooming" %}{% set eyebrow="Grooming studio" %}{% set lead="Gentle bathing, coat care and hygiene delivered by attentive professionals." %}{% set link=url_for('main.grooming_bookings') %}{% set hero_image="images/features/grooming-session.jpg" %}
+{% set title="Pet Grooming" %}{% set eyebrow="Grooming studio" %}{% set lead="Compare grooming packages by size, duration and price, then choose an available provider slot." %}{% set link=url_for('main.grooming_bookings') %}{% set hero_image="images/features/grooming-session.webp" %}
 {% else %}
-{% set title="Pet Boarding" %}{% set eyebrow="Safe overnight stays" %}{% set lead="Clean suites, routine updates and supervised daily care while you are away." %}{% set link=url_for('main.boarding_reservations') %}{% set hero_image="images/features/seasonal-safety.jpg" %}
+{% set title="Pet Boarding" %}{% set eyebrow="Boarding suites" %}{% set lead="Review facilities, nightly rates and capacity, then request a stay with care instructions." %}{% set link=url_for('main.boarding_reservations') %}{% set hero_image="images/features/clean-home.webp" %}
 {% endif %}
-{% block title %}{{ title }}{% endblock %}
+{% block title %}{{ title }} | PET HUB{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container service-page-hero"><div><span class="section-tag">{{ eyebrow }}</span><h1>{{ title }}</h1><p>{{ lead }}</p><a class="btn btn-accent" href="{{ link }}">{% if service == 'clinic' %}Book an appointment{% elif service == 'grooming' %}Schedule grooming{% else %}Reserve a stay{% endif %}</a></div><img src="{{ url_for('static', filename=hero_image) }}" alt="{{ title }} for your pet" fetchpriority="high"></div></section>
+<section class="page-hero"><div class="container service-page-hero"><div><span class="section-tag">{{ eyebrow }}</span><h1>{{ title }}</h1><p>{{ lead }}</p><a class="btn btn-accent" href="{{ link }}">{% if service == 'clinic' %}Book an appointment{% elif service == 'grooming' %}Schedule grooming{% else %}Reserve a stay{% endif %}</a></div><img src="{{ url_for('static', filename=hero_image) }}" alt="{{ title }} for your pet" fetchpriority="high" width="800" height="600"></div></section>
 <section class="section"><div class="container">
 <form class="filter-bar" method="get">
   <label class="search-field"><span>Search</span><input name="q" value="{{ query }}" placeholder="Search {% if service == 'clinic' %}services{% elif service == 'grooming' %}packages{% else %}facilities{% endif %}"></label>
@@ -31,26 +31,40 @@
   </select></label>
   <button class="btn btn-primary" type="submit">Apply</button>
 </form>
+
 {% if service == "clinic" %}
-<div class="cards-grid three-cols">{% for item in services %}<article class="info-card"><h3>{{ item.name }}</h3><p>{{ item.description }}</p><strong>Consultation fee: ₹{{ "%.2f"|format(item.consultation_fee) }}</strong></article>{% else %}<div class="empty-state"><h3>Clinic services are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
+  {% if doctors %}
+  <div class="section-header"><span class="section-tag">Clinic team</span><h2>Doctors</h2><p>Profiles show only information configured by the clinic administrator.</p></div>
+  <div class="cards-grid three-cols">
+    {% for doctor in doctors %}
+    <article class="info-card doctor-card">
+      {% if doctor.photo_url %}<img class="editorial-image" src="{{ doctor.photo_url }}" alt="{{ doctor.full_name }}" loading="lazy">{% else %}<div class="avatar-placeholder" aria-hidden="true">{{ doctor.full_name[0] }}</div>{% endif %}
+      <div class="editorial-card-body">
+        <h3>{{ doctor.full_name }}</h3>
+        <p class="muted">{{ doctor.specialty }}</p>
+        {% if doctor.qualifications %}<p><strong>Qualifications:</strong> {{ doctor.qualifications }}</p>{% endif %}
+        {% if doctor.specialisations %}<p><strong>Specialisations:</strong> {{ doctor.specialisations }}</p>{% endif %}
+        {% if doctor.clinic_name %}<p><strong>Clinic:</strong> {{ doctor.clinic_name }}{% if doctor.clinic_address %} — {{ doctor.clinic_address }}{% endif %}</p>{% endif %}
+        <a class="btn btn-outline btn-sm" href="{{ url_for('main.doctor_profile', doctor_id=doctor.id) }}">View profile &amp; hours</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="section-header"><span class="section-tag">Fees</span><h2>Clinic services</h2></div>
+  <div class="cards-grid three-cols">{% for item in services %}<article class="info-card"><h3>{{ item.name }}</h3><p>{{ item.description }}</p><strong>Consultation fee: ₹{{ "%.2f"|format(item.consultation_fee) }}</strong></article>{% else %}<div class="empty-state"><h3>Clinic services are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
 {% elif service == "grooming" %}
-<div class="cards-grid three-cols">{% for item in services %}<article class="info-card"><h3>{{ item.name }}</h3><p>{{ item.description }}</p><strong>₹{{ "%.2f"|format(item.price) }} · {{ item.duration_minutes }} min</strong></article>{% else %}<div class="empty-state"><h3>Grooming packages are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
+  <div class="medical-note">Grooming prices, durations and size classes are set by the administrator. Provider working hours control which slots can be booked.</div>
+  <div class="cards-grid three-cols">{% for item in services %}<article class="info-card">{% if item.photo_url %}<img class="editorial-image" src="{{ item.photo_url }}" alt="{{ item.name }}" loading="lazy">{% endif %}<h3>{{ item.name }}</h3><p>{{ item.description }}</p><p class="breed-facts"><span>{{ item.size_class }}</span><span>{{ item.duration_minutes }} min</span></p><strong>₹{{ "%.2f"|format(item.price) }}</strong></article>{% else %}<div class="empty-state"><h3>Grooming packages are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
 {% else %}
-<div class="cards-grid three-cols">{% for item in facilities %}<article class="info-card"><h3>{{ item.name }}</h3><p>{{ item.accommodation_type }}</p><p>{{ item.description }}</p><strong>₹{{ "%.2f"|format(item.daily_rate) }} / night · {{ item.capacity }} spaces</strong></article>{% else %}<div class="empty-state"><h3>Boarding facilities are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
+  <div class="cards-grid three-cols">{% for item in facilities %}<article class="info-card">{% if item.photo_url %}<img class="editorial-image" src="{{ item.photo_url }}" alt="{{ item.name }}" loading="lazy">{% endif %}<h3>{{ item.name }}</h3><p>{{ item.accommodation_type }}</p><p>{{ item.description }}</p><p class="breed-facts"><span>Check-in {{ item.checkin_time }}</span><span>Check-out {{ item.checkout_time }}</span></p>{% if item.vaccination_required %}<p class="sample-note">Vaccination confirmation required at booking.</p>{% endif %}<strong>₹{{ "%.2f"|format(item.daily_rate) }} / night · {{ item.capacity }} spaces</strong></article>{% else %}<div class="empty-state"><h3>Boarding facilities are being configured</h3><p>Please check back soon.</p></div>{% endfor %}</div>
 {% endif %}
+
 {% if total_pages > 1 %}
-<nav class="pagination" aria-label="{% if service == 'clinic' %}Clinic services{% elif service == 'grooming' %}Grooming packages{% else %}Boarding facilities{% endif %} pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('main.' + service, q=query, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+<nav class="pagination" aria-label="{{ title }} pages">
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('main.' + service, q=query, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} items)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('main.' + service, q=query, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('main.' + service, q=query, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 </div></section>

@@ -1,0 +1,19 @@
+{% extends "admin/shell.html" %}
+{% block title %}Contact messages | PET HUB Admin{% endblock %}
+{% block admin_content %}
+<div class="admin-page-heading"><div><span class="section-tag">Customer support</span><h1>Contact messages</h1></div></div>
+<form class="filter-bar" method="get" style="grid-template-columns: 200px auto;">
+    <label><span>Status</span><select name="status"><option value="">All</option>{% for status in ["New", "Read", "Resolved"] %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+    <button class="btn btn-primary" type="submit">Filter</button>
+</form>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>From</th><th>Subject / message</th><th>Received</th><th>Status</th></tr></thead><tbody>
+{% for item in messages %}
+<tr>
+  <td>{{ item.name }}<small>{{ item.email }}{% if item.phone %} · {{ item.phone }}{% endif %}</small></td>
+  <td><strong>{{ item.subject or 'No subject' }}</strong><small style="white-space:pre-wrap">{{ item.message }}</small></td>
+  <td>{{ item.created_at }}</td>
+  <td><form class="admin-status-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="message_id" value="{{ item.id }}"><select name="status">{% for status in ["New", "Read", "Resolved"] %}<option {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select><button class="btn btn-primary btn-sm">Update</button></form></td>
+</tr>
+{% else %}<tr><td colspan="4">No messages found.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

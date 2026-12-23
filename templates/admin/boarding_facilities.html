@@ -13,21 +13,46 @@
     </select></label>
     <button class="btn btn-primary" type="submit">Apply</button>
 </form>
-<section class="admin-panel"><h2>Add facility</h2><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><label>Name<input name="name" required></label><label>Accommodation type<input name="accommodation_type" required></label><label>Daily rate<input name="daily_rate" type="number" min="0" step="0.01" required></label><label>Capacity (pets)<input name="capacity" type="number" min="1" required></label><label>Description<input name="description"></label><button class="btn btn-primary">Add facility</button></form></section>
-<section class="admin-panel"><h2>Configured facilities</h2>{% for item in facilities %}<div class="admin-record"><form class="admin-form-grid" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="facility_id" value="{{ item.id }}"><label>Name<input name="name" value="{{ item.name }}" required></label><label>Type<input name="accommodation_type" value="{{ item.accommodation_type }}" required></label><label>Daily rate<input name="daily_rate" type="number" min="0" step="0.01" value="{{ item.daily_rate }}" required></label><label>Capacity<input name="capacity" type="number" min="1" value="{{ item.capacity }}" required></label><label>Description<input name="description" value="{{ item.description }}"></label><button class="btn btn-outline btn-sm">Save</button></form><form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="facility_id" value="{{ item.id }}"><button class="text-button">{{ "Deactivate" if item.is_active else "Activate" }}</button></form></div>{% else %}<p>No facilities configured.</p>{% endfor %}</section>
+<section class="admin-panel"><h2>Add facility</h2>
+<form class="admin-form-grid" method="post">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save">
+    <label>Name<input name="name" required maxlength="120"></label>
+    <label>Accommodation type<input name="accommodation_type" required maxlength="120"></label>
+    <label>Daily rate<input name="daily_rate" type="number" min="0" step="0.01" required></label>
+    <label>Capacity (pets)<input name="capacity" type="number" min="1" required></label>
+    <label>Photo URL<input name="photo_url" maxlength="500"></label>
+    <label>Check-in time<input name="checkin_time" type="time" value="14:00" required></label>
+    <label>Check-out time<input name="checkout_time" type="time" value="11:00" required></label>
+    <label class="admin-check"><input name="vaccination_required" value="1" type="checkbox" checked> Vaccination confirmation required</label>
+    <label>Description<input name="description" maxlength="2000"></label>
+    <button class="btn btn-primary">Add facility</button>
+</form>
+</section>
+<section class="admin-panel"><h2>Configured facilities</h2>
+{% for item in facilities %}
+<div class="admin-record">
+    <form class="admin-form-grid" method="post">
+        <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="save"><input type="hidden" name="facility_id" value="{{ item.id }}">
+        <label>Name<input name="name" value="{{ item.name }}" required maxlength="120"></label>
+        <label>Type<input name="accommodation_type" value="{{ item.accommodation_type }}" required maxlength="120"></label>
+        <label>Daily rate<input name="daily_rate" type="number" min="0" step="0.01" value="{{ item.daily_rate }}" required></label>
+        <label>Capacity<input name="capacity" type="number" min="1" value="{{ item.capacity }}" required></label>
+        <label>Photo URL<input name="photo_url" value="{{ item.photo_url or '' }}" maxlength="500"></label>
+        <label>Check-in time<input name="checkin_time" type="time" value="{{ item.checkin_time or '14:00' }}" required></label>
+        <label>Check-out time<input name="checkout_time" type="time" value="{{ item.checkout_time or '11:00' }}" required></label>
+        <label class="admin-check"><input name="vaccination_required" value="1" type="checkbox" {% if item.vaccination_required %}checked{% endif %}> Vaccination confirmation required</label>
+        <label>Description<input name="description" value="{{ item.description }}" maxlength="2000"></label>
+        <button class="btn btn-outline btn-sm">Save</button>
+    </form>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="facility_id" value="{{ item.id }}"><button class="text-button">{{ "Deactivate" if item.is_active else "Activate" }}</button></form>
+</div>
+{% else %}<p>No facilities configured.</p>{% endfor %}
+</section>
 {% if total_pages > 1 %}
 <nav class="pagination" aria-label="Boarding facility pages">
-  {% if page > 1 %}
-    <a class="btn btn-outline" href="{{ url_for('admin.boarding_facilities', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>&laquo; Previous</span>
-  {% endif %}
+  {% if page > 1 %}<a class="btn btn-outline" href="{{ url_for('admin.boarding_facilities', q=query, active=active_filter, sort=sort, page=page-1) }}">&laquo; Previous</a>{% else %}<span class="btn btn-outline" disabled>&laquo; Previous</span>{% endif %}
   <span class="pagination-info" aria-current="page">Page {{ page }} of {{ total_pages }} ({{ total }} facilities)</span>
-  {% if page < total_pages %}
-    <a class="btn btn-outline" href="{{ url_for('admin.boarding_facilities', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>
-  {% else %}
-    <span class="btn btn-outline" disabled>Next &raquo;</span>
-  {% endif %}
+  {% if page < total_pages %}<a class="btn btn-outline" href="{{ url_for('admin.boarding_facilities', q=query, active=active_filter, sort=sort, page=page+1) }}">Next &raquo;</a>{% else %}<span class="btn btn-outline" disabled>Next &raquo;</span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

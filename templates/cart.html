@@ -1,16 +1,54 @@
-{% extends "base.html" %}{% block title %}Shopping Cart{% endblock %}{% block content %}
-<section class="dashboard-section"><div class="container"><div class="dashboard-header"><div><span class="section-tag">My shop</span><h1>Shopping cart</h1></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Continue shopping</a></div>{% if items %}<div class="cart-layout"><div class="cart-items">{% for item in items %}<article class="cart-item"><div class="product-art product-art-small">{{ item.category[0] }}</div><div><h3>{{ item.name }}</h3><p>₹{{ "%.0f"|format(item.price) }} each</p></div><form class="quantity-control" method="post" action="{{ url_for('main.update_cart') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ item.id }}"><button name="action" value="decrease" type="submit">−</button><span>{{ item.quantity }}</span><button name="action" value="increase" type="submit">+</button><button name="action" value="remove" type="submit" class="remove-button">Remove</button></form></article>{% endfor %}</div><form class="form-card checkout-card" method="post" action="{{ url_for('main.checkout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><h3>Submit an order request</h3><p>No payment gateway is connected. Payment is collected on delivery or at pickup.</p><fieldset class="payment-options"><legend>Payment method</legend><label><input type="radio" name="payment_method" value="Cash on Delivery" checked> Cash on Delivery</label><label><input type="radio" name="payment_method" value="Pay at Shop/Clinic"> Pay at Shop/Clinic (pickup)</label></fieldset><label id="delivery-address-label">Delivery address<textarea id="delivery-address" name="delivery_address" required minlength="10" rows="4"></textarea></label><div class="cart-total"><span>Total</span><strong>₹{{ "%.0f"|format(total) }}</strong></div><button class="btn btn-primary btn-full" type="submit">Submit order request</button></form></div>{% else %}<div class="empty-state large"><h3>Your cart is empty</h3><p>Explore useful food, toys and accessories.</p><a class="btn btn-primary" href="{{ url_for('main.shop') }}">Visit shop</a></div>{% endif %}</div></section>
-<script>
+{% extends "base.html" %}
+{% block title %}Shopping Cart | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container">
+  <div class="dashboard-header"><div><span class="section-tag">My shop</span><h1>Shopping cart</h1></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Continue shopping</a></div>
+  {% if items %}
+  <div class="cart-layout">
+    <div class="cart-items">
+      {% for item in items %}
+      <article class="cart-item">
+        <div class="product-art product-art-small">{% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}">{% else %}<img src="{{ url_for('static', filename='images/products/placeholder.svg') }}" alt="{{ item.name }} photo coming soon">{% endif %}</div>
+        <div><h3>{{ item.name }}</h3><p>₹{{ "%.0f"|format(item.price) }} each · {{ item.stock }} in stock</p>{% if item.is_sample %}<p class="sample-note">Sample item</p>{% endif %}</div>
+        <form class="quantity-control" method="post" action="{{ url_for('main.update_cart') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="product_id" value="{{ item.id }}">
+          <button name="action" value="decrease" type="submit" aria-label="Decrease quantity">−</button>
+          <span>{{ item.quantity }}</span>
+          <button name="action" value="increase" type="submit" aria-label="Increase quantity">+</button>
+          <button name="action" value="remove" type="submit" class="remove-button">Remove</button>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+    <form class="form-card checkout-card" method="post" action="{{ url_for('main.checkout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h3>Submit an order request</h3>
+      <p>No online payment gateway is connected. This records an order request. Payment is collected on delivery or at pickup.</p>
+      <fieldset class="payment-options"><legend>Payment method</legend>
+        <label><input type="radio" name="payment_method" value="Cash on Delivery" checked> Cash on Delivery</label>
+        <label><input type="radio" name="payment_method" value="Pay at Shop/Clinic"> Pay at Shop/Clinic (pickup)</label>
+      </fieldset>
+      <label id="delivery-address-label">Delivery address<textarea id="delivery-address" name="delivery_address" required minlength="10" rows="4"></textarea></label>
+      <div class="cart-total"><span>Total</span><strong>₹{{ "%.0f"|format(total) }}</strong></div>
+      <button class="btn btn-primary btn-full" type="submit">Submit order request</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="empty-state large"><h3>Your cart is empty</h3><p>Explore the shop to add products.</p><a class="btn btn-primary" href="{{ url_for('main.shop') }}">Visit shop</a></div>
+  {% endif %}
+</div></section>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener("DOMContentLoaded", () => {
-    const address = document.getElementById("delivery-address");
-    const radios = document.querySelectorAll('input[name="payment_method"]');
-    const updateAddress = () => {
-        const pickup = document.querySelector('input[name="payment_method"]:checked')?.value === "Pay at Shop/Clinic";
-        address.required = !pickup;
-        address.closest("label").hidden = pickup;
-    };
-    radios.forEach((radio) => radio.addEventListener("change", updateAddress));
-    updateAddress();
+  const address = document.getElementById("delivery-address");
+  if (!address) return;
+  const radios = document.querySelectorAll('input[name="payment_method"]');
+  const update = () => {
+    const pickup = document.querySelector('input[name="payment_method"]:checked')?.value === "Pay at Shop/Clinic";
+    address.required = !pickup;
+    address.closest("label").hidden = pickup;
+  };
+  radios.forEach((radio) => radio.addEventListener("change", update));
+  update();
 });
 </script>
 {% endblock %}

@@ -1,9 +1,62 @@
 {% extends "base.html" %}
-{% block title %}{{ "Create account" if mode == "register" else "Log in" }}{% endblock %}
+{% block title %}{% if mode == 'register' %}Create Account{% elif mode == 'forgot' %}Forgot Password{% elif mode == 'reset' %}Reset Password{% else %}Log In{% endif %} | PET HUB{% endblock %}
 {% block content %}
-<section class="auth-section"><div class="container auth-layout"><div class="auth-panel"><span class="section-tag">PET HUB account</span><h1>{{ "Create your pet-care account" if mode == "register" else "Welcome back" }}</h1><p>{{ "Save pets, book services and manage orders in one place." if mode == "register" else "Sign in to manage your appointments, bookings and shopping." }}</p></div>
-<form class="form-card auth-form" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-{% if mode == "register" %}<label>Full name<input name="full_name" required minlength="2" autocomplete="name"></label><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Phone number<input name="phone" required autocomplete="tel"></label><label>Password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><label>Confirm password<input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label><button class="btn btn-primary btn-full" type="submit">Create account</button><p class="auth-switch">Already have an account? <a href="{{ url_for('main.login') }}">Log in</a></p>
-{% else %}<label>Email<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="btn btn-primary btn-full" type="submit">Log in</button><p class="auth-switch">New to PET HUB? <a href="{{ url_for('main.register') }}">Create account</a></p>{% endif %}
-</form></div></section>
+<section class="auth-section"><div class="container auth-layout">
+  <div class="auth-info">
+    <span class="section-tag">Customer account</span>
+    <h1>{% if mode == 'register' %}Join PET HUB{% elif mode == 'forgot' %}Reset your password{% elif mode == 'reset' %}Choose a new password{% else %}Welcome back{% endif %}</h1>
+    <p>Keep pet profiles, health records, bookings, orders and reminders in one place.</p>
+    <ul class="check-list">
+      <li>Multiple pet profiles with health records</li>
+      <li>Clinic, grooming and boarding requests</li>
+      <li>Order history and status updates</li>
+    </ul>
+  </div>
+  <div class="form-card">
+    {% if mode == 'forgot' %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2>Forgot password</h2>
+      <p class="muted">Enter your account email. If the address is registered and email delivery is configured, a reset link will be sent.</p>
+      <label>Email<input type="email" name="email" required maxlength="200" autocomplete="email"></label>
+      <button class="btn btn-primary btn-block" type="submit">Send reset link</button>
+      <p class="muted"><a class="text-link" href="{{ url_for('main.login') }}">Back to login</a></p>
+    </form>
+    {% elif mode == 'reset' %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2>Set a new password</h2>
+      <label>New password<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      <label>Confirm password<input type="password" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      <p class="muted">Use 8 or more characters with uppercase, lowercase, a number and a special character.</p>
+      <button class="btn btn-primary btn-block" type="submit">Reset password</button>
+    </form>
+    {% elif mode == 'register' %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2>Create your account</h2>
+      <div class="form-grid">
+        <label>Full name<input name="full_name" required minlength="2" maxlength="120" autocomplete="name"></label>
+        <label>Email<input type="email" name="email" required maxlength="200" autocomplete="email"></label>
+        <label>Phone<input name="phone" required minlength="7" maxlength="40" autocomplete="tel"></label>
+        <label>Password<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+        <label>Confirm password<input type="password" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      </div>
+      <p class="muted">Password needs at least 8 characters, one uppercase, one lowercase, one number and one special character.</p>
+      <button class="btn btn-primary btn-block" type="submit">Create account</button>
+      <p class="muted">Already registered? <a class="text-link" href="{{ url_for('main.login') }}">Log in</a></p>
+    </form>
+    {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2>Log in</h2>
+      <label>Email<input type="email" name="email" required maxlength="200" autocomplete="email"></label>
+      <label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
+      <button class="btn btn-primary btn-block" type="submit">Log in</button>
+      <p class="muted"><a class="text-link" href="{{ url_for('main.forgot_password') }}">Forgot password?</a></p>
+      <p class="muted">New to PET HUB? <a class="text-link" href="{{ url_for('main.register') }}">Create an account</a></p>
+    </form>
+    {% endif %}
+  </div>
+</div></section>
 {% endblock %}

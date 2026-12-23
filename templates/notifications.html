@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Notifications | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container">
+  <div class="dashboard-header"><div><span class="section-tag">Updates</span><h1>Notifications</h1></div>
+    <form method="post" action="{{ url_for('main.read_all_notifications') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-outline btn-sm" type="submit">Mark all as read</button></form>
+  </div>
+  {% if notifications %}
+  <div class="orders-list">
+    {% for item in notifications %}
+    <article class="order-card {% if not item.is_read %}notification-unread{% endif %}">
+      <div><h3>{{ item.title }}</h3><p>{{ item.message }}</p><p class="muted">{{ item.created_at }}{% if not item.is_read %} · Unread{% endif %}</p></div>
+      {% if not item.is_read %}
+      <form method="post" action="{{ url_for('main.read_notification', notification_id=item.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-primary btn-sm" type="submit">{% if item.link %}Open{% else %}Mark read{% endif %}</button>
+      </form>
+      {% elif item.link %}<a class="btn btn-outline btn-sm" href="{{ item.link }}">Open</a>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state large"><h3>No notifications yet</h3><p>Booking and order updates will appear here.</p></div>
+  {% endif %}
+</div></section>
+{% endblock %}

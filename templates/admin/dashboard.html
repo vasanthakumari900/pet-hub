@@ -11,24 +11,30 @@
     <article><span>Active products</span><strong>{{ stats.products }}</strong><a href="{{ url_for('admin.products') }}">Manage products</a></article>
     <article><span>Orders</span><strong>{{ stats.orders }}</strong><a href="{{ url_for('admin.orders') }}">Manage orders</a></article>
     <article class="{% if stats.low_stock %}admin-stat-warning{% endif %}"><span>Low-stock products</span><strong>{{ stats.low_stock }}</strong><a href="{{ url_for('admin.products') }}">Review stock</a></article>
-    <article><span>Completed order value</span><strong>₹{{ "%.2f"|format(stats.completed_value) }}</strong></article>
+    <article><span>Payments received ({{ stats.paid_orders }} orders)</span><strong>₹{{ "%.2f"|format(stats.paid_revenue) }}</strong><a href="{{ url_for('admin.orders') }}">Review payments</a></article>
+    <article><span>Unpaid order request value</span><strong>₹{{ "%.2f"|format(stats.unpaid_value) }}</strong><a href="{{ url_for('admin.orders') }}">View orders</a></article>
     <article><span>Pending orders</span><strong>{{ stats.pending_orders }}</strong><a href="{{ url_for('admin.orders') }}">View orders</a></article>
 </div>
 
 <div class="admin-panel" style="margin-top: 1.5rem;">
     <h2>Monthly Orders</h2>
-    <canvas id="monthlyOrdersChart" height="100"></canvas>
+    <div class="chart-container"><canvas id="monthlyOrdersChart"></canvas></div>
 </div>
 
 <div class="admin-panel" style="margin-top: 1.5rem;">
-    <h2>Monthly Sales (₹)</h2>
-    <canvas id="monthlySalesChart" height="100"></canvas>
+    <h2>Monthly payments received (₹)</h2>
+    <p class="muted">Includes only orders that an administrator marked as paid. COD and pickup orders stay unpaid until payment is recorded.</p>
+    {% if stats.monthly_sales %}
+    <div class="chart-container"><canvas id="monthlySalesChart"></canvas></div>
+    {% else %}
+    <p class="admin-empty">No recorded payments yet. Revenue appears here only after an order payment is marked as received.</p>
+    {% endif %}
 </div>
 
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; margin-top: 1.5rem;">
     <div class="admin-panel">
         <h2>Booking Distribution</h2>
-        <canvas id="bookingDistributionChart" height="180"></canvas>
+        <div class="chart-container chart-container-small"><canvas id="bookingDistributionChart"></canvas></div>
     </div>
     <div class="admin-panel">
         <h2>Popular Products</h2>
@@ -47,8 +53,8 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script>
+<script src="{{ url_for('static', filename='js/vendor/chart.umd.min.js') }}" defer></script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener("DOMContentLoaded", () => {
     // Monthly Orders Chart
     const monthlyOrdersData = {{ stats.monthly_orders | tojson }};
@@ -81,38 +87,37 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Monthly Sales Chart
+    // Monthly recorded payments chart (only rendered when paid orders exist)
     const monthlySalesData = {{ stats.monthly_sales | tojson }};
-    const salesValues = months.map(m => monthlySalesData[m] || 0);
-
-    new Chart(document.getElementById('monthlySalesChart'), {
-        type: 'line',
-        data: {
-            labels: months.map(m => {
-                const [year, month] = m.split('-');
-                return new Date(year, month - 1).toLocaleString('default', { month: 'short', year: 'numeric' });
-            }),
-            datasets: [{
-                label: 'Sales (₹)',
-                data: salesValues,
-                borderColor: '#E8A45B',
-                backgroundColor: 'rgba(232, 164, 91, 0.1)',
-                fill: true,
-                tension: 0.3,
-                pointBackgroundColor: '#E8A45B',
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { display: false },
+    const salesCanvas = document.getElementById('monthlySalesChart');
+    if (salesCanvas && Object.keys(monthlySalesData).length) {
+        const salesMonths = Object.keys(monthlySalesData).sort();
+        const salesValues = salesMonths.map(m => monthlySalesData[m] || 0);
+        new Chart(salesCanvas, {
+            type: 'line',
+            data: {
+                labels: salesMonths.map(m => {
+                    const [year, month] = m.split('-');
+                    return new Date(year, month - 1).toLocaleString('default', { month: 'short', year: 'numeric' });
+                }),
+                datasets: [{
+                    label: 'Payments received (₹)',
+                    data: salesValues,
+                    borderColor: '#E8A45B',
+                    backgroundColor: 'rgba(232, 164, 91, 0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointBackgroundColor: '#E8A45B',
+                }]
             },
-            scales: {
-                y: { beginAtZero: true }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true } }
             }
-        }
-    });
+        });
+    }
 
     // Booking Distribution Chart
     const bookingDist = {{ stats.booking_distribution | tojson }};

@@ -2,8 +2,9 @@
 
 import logging
 import os
+import secrets
 import sys
-from flask import Flask, request
+from flask import Flask, g, request
 from config import config_by_name
 from database import db
 from routes import register_routes
@@ -66,6 +67,11 @@ def create_app(config_name=None, test_config=None):
     # Register route blueprints
     register_routes(app)
 
+    # Per-request nonce for the few inline scripts that need template data.
+    @app.before_request
+    def set_csp_nonce():
+        g.csp_nonce = secrets.token_urlsafe(16)
+
     # Security headers middleware
     @app.after_request
     def add_security_headers(response):
@@ -85,10 +91,14 @@ def create_app(config_name=None, test_config=None):
         if config_name == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        # Content Security Policy
+        # Content Security Policy. Inline scripts must carry the request nonce.
+        nonce = getattr(g, "csp_nonce", "")
+        script_src = "script-src 'self'"
+        if nonce:
+            script_src += f" 'nonce-{nonce}'"
         csp = (
             "default-src 'self'; "
-            "script-src 'self' https://cdn.jsdelivr.net; "
+            f"{script_src}; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com; "
             "img-src 'self' data: https:; "

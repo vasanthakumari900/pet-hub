@@ -47,20 +47,25 @@ IMAGE_SIGNATURES = {
 }
 
 
-def save_uploaded_image(file, upload_folder):
-    """Validate a small raster image, persist it and return its generated name."""
+def read_validated_image(file):
+    """Return (bytes, extension) for a valid image, or (None, None)."""
     if not file or not file.filename:
-        return None
-
+        return None, None
     extension = os.path.splitext(secure_filename(file.filename))[1].lower()
     signature_check = IMAGE_SIGNATURES.get(extension)
     if not signature_check:
-        return None
-
+        return None, None
     image_data = file.stream.read(MAX_IMAGE_SIZE + 1)
     if not image_data or len(image_data) > MAX_IMAGE_SIZE or not signature_check(image_data):
-        return None
+        return None, None
+    return image_data, extension
 
+
+def save_uploaded_image(file, upload_folder):
+    """Validate a small raster image, persist it and return its generated name."""
+    image_data, extension = read_validated_image(file)
+    if not image_data:
+        return None
     filename = f"{uuid.uuid4().hex}{extension}"
     os.makedirs(upload_folder, exist_ok=True)
     with open(os.path.join(upload_folder, filename), "xb") as destination:

@@ -1,0 +1,19 @@
+{% extends "admin/shell.html" %}
+{% block title %}Reviews moderation | PET HUB Admin{% endblock %}
+{% block admin_content %}
+<div class="admin-page-heading"><div><span class="section-tag">Customer reviews</span><h1>Reviews moderation</h1><p>Approve only genuine customer reviews. Nothing appears publicly until approved.</p></div></div>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Reviewer</th><th>Rating / review</th><th>Status</th><th>Moderate</th></tr></thead><tbody>
+{% for item in reviews %}
+<tr>
+  <td>{{ item.reviewer }}<small>{{ item.reviewer_email }}</small><small>{{ item.created_at }}</small></td>
+  <td><strong>{{ item.title or 'No title' }} · {{ item.rating }}/5</strong><small style="white-space:pre-wrap">{{ item.body }}</small></td>
+  <td><span class="status-pill">{{ item.status }}</span></td>
+  <td><form class="admin-status-form" method="post"><input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}"><input type="hidden" name="review_id" value="{{ item.id }}">
+    <button class="btn btn-primary btn-sm" name="action" value="approve">Approve</button>
+    <button class="btn btn-outline btn-sm" name="action" value="reject">Reject</button>
+    <button class="btn btn-outline btn-sm" name="action" value="delete">Delete</button>
+  </form></td>
+</tr>
+{% else %}<tr><td colspan="4">No reviews submitted yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

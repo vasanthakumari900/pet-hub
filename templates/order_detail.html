@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Order #{{ order.id }} | PET HUB{% endblock %}
+{% block content %}
+<section class="dashboard-section"><div class="container">
+  <div class="dashboard-header"><div><a class="text-link" href="{{ url_for('main.order_history') }}">← All orders</a><span class="section-tag">Order detail</span><h1>Order #{{ order.id }}</h1><p>{{ order.created_at }} · {{ order.status }}</p></div><a class="btn btn-outline btn-sm" href="{{ url_for('main.shop') }}">Visit shop</a></div>
+  <div class="two-col">
+    <article class="info-card">
+      <h3>Items</h3>
+      <div class="table-wrap"><table class="compare-table order-items-table">
+        <thead><tr><th>Product</th><th>Quantity</th><th>Line total</th></tr></thead>
+        <tbody>
+          {% for item in items %}<tr><td>{{ item.product_name }}</td><td>{{ item.quantity }}</td><td>₹{{ "%.2f"|format(item.unit_price * item.quantity) }}</td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><th colspan="2">Order total</th><th>₹{{ "%.2f"|format(order.total) }}</th></tr></tfoot>
+      </table></div>
+      <p><strong>Payment method:</strong> {{ order.payment_method }}</p>
+      <p><strong>Payment status:</strong> {{ order.payment_status }}</p>
+      <p><strong>Delivery / pickup:</strong> {{ order.delivery_address }}</p>
+      <p class="muted">No online payment was processed. Payment is recorded by the business on delivery or at pickup.</p>
+    </article>
+    <article class="info-card">
+      <h3>Order status timeline</h3>
+      {% if events %}
+      <ol class="timeline">
+        {% for event in events %}<li><strong>{{ event.status }}</strong><span>{{ event.created_at }}</span>{% if event.note %}<p>{{ event.note }}</p>{% endif %}</li>{% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted">Status: {{ order.status }}.</p>
+      {% endif %}
+    </article>
+  </div>
+</div></section>
+{% endblock %}

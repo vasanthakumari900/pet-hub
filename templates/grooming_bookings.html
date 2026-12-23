@@ -1,10 +1,52 @@
 {% extends "base.html" %}
-{% block title %}Grooming Bookings{% endblock %}
+{% block title %}Grooming Bookings | PET HUB{% endblock %}
 {% block content %}
 <section class="dashboard-section"><div class="container dashboard-layout">
-<aside class="dashboard-nav"><a href="{{ url_for('main.dashboard') }}">Overview</a><a href="{{ url_for('main.profile') }}">My profile</a><a href="{{ url_for('main.pets') }}">My pets</a><a href="{{ url_for('main.clinic_appointments') }}">Appointments</a><a class="active" href="{{ url_for('main.grooming_bookings') }}">Grooming</a><a href="{{ url_for('main.boarding_reservations') }}">Boarding</a><a href="{{ url_for('main.cart') }}">Cart</a><a href="{{ url_for('main.order_history') }}">Orders</a></aside>
-<div class="dashboard-content"><span class="section-tag">Grooming studio</span><h1>Grooming bookings</h1><div class="dashboard-cards">
-<form class="form-card" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="form-grid"><label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label><label>Package<select name="grooming_service_id" required><option value="">Select a package</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — ₹{{ "%.2f"|format(item.price) }}, {{ item.duration_minutes }} min</option>{% endfor %}</select></label><label>Date<input name="booking_date" type="date" required></label><label>Time<input name="booking_time" type="time" required></label></div><button class="btn btn-primary" type="submit" {% if not services %}disabled{% endif %}>Request booking</button></form>
-<div><h3>Booking history</h3>{% if bookings %}<ul class="compact-list">{% for item in bookings %}<li><strong>{{ item.package }}{% if item.pet_name %} · {{ item.pet_name }}{% endif %}</strong><span>{{ item.booking_date }} at {{ item.booking_time }}{% if item.price_at_booking is not none %} · ₹{{ "%.2f"|format(item.price_at_booking) }}{% endif %} · {{ item.status }}</span>{% if item.status == "Pending" %}<form method="post" action="{{ url_for('main.cancel_booking', booking_type='grooming', booking_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">Cancel request</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty-state"><p>No grooming bookings yet.</p></div>{% endif %}</div>
-</div></div></div></section>
+  <aside class="dashboard-nav" aria-label="Account navigation">
+    <a href="{{ url_for('main.dashboard') }}">Overview</a><a href="{{ url_for('main.profile') }}">My profile</a><a href="{{ url_for('main.pets') }}">My pets</a><a href="{{ url_for('main.pet_health') }}">Health records</a><a href="{{ url_for('main.clinic_appointments') }}">Appointments</a><a class="active" href="{{ url_for('main.grooming_bookings') }}">Grooming</a><a href="{{ url_for('main.boarding_reservations') }}">Boarding</a><a href="{{ url_for('main.wishlist') }}">Wishlist</a><a href="{{ url_for('main.cart') }}">Cart</a><a href="{{ url_for('main.order_history') }}">Orders</a><a href="{{ url_for('main.notifications') }}">Notifications</a>
+  </aside>
+  <div class="dashboard-content">
+    <span class="section-tag">Grooming studio</span><h1>Grooming bookings</h1>
+    <div class="dashboard-cards">
+      <form class="form-card" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid">
+          <label>Pet<select name="pet_id"><option value="">Select a pet (optional)</option>{% for pet in pets %}<option value="{{ pet.id }}">{{ pet.name }}</option>{% endfor %}</select></label>
+          <label>Package<select id="grooming-service" name="grooming_service_id" required><option value="">Select a package</option>{% for item in services %}<option value="{{ item.id }}">{{ item.name }} — ₹{{ "%.2f"|format(item.price) }}, {{ item.duration_minutes }} min ({{ item.size_class }})</option>{% endfor %}</select></label>
+          <label>Pet size<select name="pet_size" required><option value="">Select size</option>{% for size in ["Small", "Medium", "Large", "Giant"] %}<option>{{ size }}</option>{% endfor %}</select></label>
+          {% if providers %}
+          <label>Provider<select id="grooming-provider" name="provider_id" required><option value="">Select a provider</option>{% for item in providers %}<option value="{{ item.id }}">{{ item.full_name }}{% if item.bio %} — {{ item.bio }}{% endif %}</option>{% endfor %}</select></label>
+          <label>Date<input id="grooming-date" name="booking_date" type="date" required></label>
+          <label>Available time<select id="grooming-time" name="booking_time" required disabled><option value="">Choose package, provider and date</option></select></label>
+          {% else %}
+          <label>Date<input name="booking_date" type="date" required></label>
+          <label>Preferred time<input name="booking_time" type="time" required></label>
+          {% endif %}
+        </div>
+        <p id="grooming-availability-message" class="muted" aria-live="polite"></p>
+        {% if not providers %}<p class="medical-note">No grooming providers are configured yet. An administrator can add providers and working hours to enable slot selection and double-booking protection.</p>{% endif %}
+        <button class="btn btn-primary" type="submit" {% if not services %}disabled{% endif %}>Request booking</button>
+      </form>
+      <div>
+        <h3>Booking history</h3>
+        {% if bookings %}
+        <ul class="compact-list">
+          {% for item in bookings %}
+          <li>
+            <strong>{{ item.package }}{% if item.pet_name %} · {{ item.pet_name }}{% endif %}</strong>
+            <span>{{ item.booking_date }} at {{ item.booking_time }}{% if item.provider_name %} with {{ item.provider_name }}{% endif %} · {{ item.status }}{% if item.pet_size %} · {{ item.pet_size }}{% endif %}</span>
+            {% if item.status in ["Pending", "Confirmed"] %}
+            <form method="post" action="{{ url_for('main.cancel_booking', booking_type='grooming', booking_id=item.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">Cancel booking</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="empty-state"><p>No grooming bookings yet.</p></div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div></section>
 {% endblock %}
+{% block extra_js %}{% if providers %}<script src="{{ url_for('static', filename='js/grooming.js') }}"></script>{% endif %}{% endblock %}
